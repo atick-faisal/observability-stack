@@ -183,6 +183,16 @@ series because a container id is unbounded over time; while a recreated containe
 coexists with its predecessor the two collapse onto one series, and Prometheus rejects the write
 with `duplicate sample for timestamp`. It resolves within a scrape or two.
 
+**No container metrics on a Docker 29 host means the agent copy is out of date.** Fresh Docker 29
+installs keep images in containerd (`docker info -f '{{.Driver}}'` prints `overlayfs`), and there
+cAdvisor reports no containers unless it can reach the containerd socket. Copies of `agent/` made
+before v0.1.2 do not mount it: copy the compose files again, or add this line to `cadvisor`'s
+`volumes:`, then recreate the container.
+
+```yaml
+- /run/containerd/containerd.sock:/run/containerd/containerd.sock:ro
+```
+
 > [!CAUTION]
 > **`OBS_INGEST_TLS_INSECURE` is not a convenience flag.** It disables certificate verification
 > on all three writers, which makes the basic auth worthless — the credentials become readable by
