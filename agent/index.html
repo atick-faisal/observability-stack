@@ -1315,6 +1315,10 @@ startup. Watch <code>docker compose logs alloy</code> after the first <code>up</
 <p><strong>cAdvisor needs <code>compose.agent.macos.yml</code> on a Mac</strong>, and <code>prometheus.exporter.unix</code> reports the
 Docker Desktop VM rather than macOS. Both are local-development artifacts; a Linux VPS needs
 neither.</p>
+<p><strong>cAdvisor mounts the containerd socket.</strong> Fresh Docker 29 installs keep images in containerd
+(<code>docker info -f '{{.Driver}}'</code> prints <code>overlayfs</code>), and there cAdvisor reports no containers
+without it (google/cadvisor#3984). Hosts on <code>overlay2</code> do not use it. It grants root-level control
+of the host, as the <code>docker.sock</code> mount beside it already does.</p>
 <h2 id="what-it-does-not-do">What it does not do<a class="headerlink" href="#what-it-does-not-do" title="Permanent link">&para;</a></h2>
 <p>The agent does not collect its own logs (<code>obs.logs: "false"</code> on the alloy service) — a failing
 push logs a line, and tailing your own log makes that line another thing to push. Read them with
