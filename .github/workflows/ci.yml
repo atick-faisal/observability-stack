@@ -174,9 +174,10 @@ jobs:
         if: failure()
         run: |
           # Word splitting on $(make print-DEMO_ENV) is intentional — see the
-          # compose-config job.
+          # compose-config job. Without the profiles, Compose leaves cadvisor and
+          # postgres-exporter out of the dump.
           # shellcheck disable=SC2046
-          env $(make print-DEMO_ENV) docker compose $(make print-DEMO_FILES) logs --no-color --tail=200 || true
+          env $(make print-DEMO_ENV) docker compose $(make print-DEMO_FILES) $(make print-DEMO_PROFILES) logs --no-color --tail=200 || true
 
       - name: 🧹 make demo-down
         if: always()

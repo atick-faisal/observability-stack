@@ -20,10 +20,12 @@ def setup_error_reporting(settings: ObservabilitySettings) -> bool:
         log.error('error reporting unavailable, install obstack["errors"]')
         return False
 
-    # OTel owns tracing; Sentry is here for exception grouping only.
+    # OTel owns tracing; Sentry is here for exception grouping only. Leaving out
+    # traces_sample_rate is what keeps Sentry's tracing off: even 0 counts as
+    # enabled. enable_tracing=False said this outright, but sentry-sdk 3 removed the
+    # option and raises on it.
     sentry_sdk.init(
         dsn=settings.error_dsn,
-        enable_tracing=False,
         shutdown_timeout=10,
         environment=settings.env,
         release=f"{settings.service_name}@{settings.version}",

@@ -166,8 +166,9 @@ Both are local-only artifacts; a Linux VPS needs neither.
 **cAdvisor needs `compose.agent.macos.yml`.** Docker Desktop runs containerd with the overlayfs
 snapshotter, where cAdvisor cannot resolve a container's read-write layer and fails with
 `failed to identify the read-write layer ID`. The overlay points it at the containerd socket
-instead, which is the documented workaround (google/cadvisor#3709). The Makefile adds this file
-automatically when `uname -s` is `Darwin`.
+instead, which is the documented workaround (google/cadvisor#3709), and runs it privileged. The
+Makefile adds this file automatically when `uname -s` is `Darwin`. Linux hosts on Docker 29's
+containerd image store need the socket too, so `compose.agent.yml` mounts it itself.
 
 **`prometheus.exporter.unix` reports the Docker Desktop VM**, not macOS. Host CPU, memory and
 disk on the Infrastructure dashboard are the VM's. They are real numbers about the wrong machine.
