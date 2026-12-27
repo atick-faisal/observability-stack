@@ -64,7 +64,7 @@ jobs:
           # Word splitting on $(make print-DEMO_ENV) is intentional — see
           # ci.yml's compose-config job.
           # shellcheck disable=SC2046
-          env $(make EDGE=1 print-DEMO_ENV) docker compose $(make EDGE=1 print-DEMO_FILES) logs --no-color --tail=200 || true
+          env $(make EDGE=1 print-DEMO_ENV) docker compose $(make EDGE=1 print-DEMO_FILES) $(make print-DEMO_PROFILES) logs --no-color --tail=200 || true
 
       # EDGE=1 here too: demo-down without it doesn't include compose.edge.yml,
       # so `docker compose down` never targets the Traefik service and leaves
@@ -111,7 +111,7 @@ jobs:
         if: failure()
         run: |
           # shellcheck disable=SC2046
-          env $(make print-DEMO_ENV) docker compose $(make SECOND_AGENT=1 print-DEMO_FILES) logs --no-color --tail=200 || true
+          env $(make print-DEMO_ENV) docker compose $(make SECOND_AGENT=1 print-DEMO_FILES) $(make print-DEMO_PROFILES) logs --no-color --tail=200 || true
 
       - name: 🧹 make demo-down
         if: always()
