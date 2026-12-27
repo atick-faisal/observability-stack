@@ -1303,6 +1303,13 @@ run a container with <code>OBS_ENV=local</code> and expect a collector to read i
 series because a container id is unbounded over time; while a recreated container briefly
 coexists with its predecessor the two collapse onto one series, and Prometheus rejects the write
 with <code>duplicate sample for timestamp</code>. It resolves within a scrape or two.</p>
+<p><strong>No container metrics on a Docker 29 host means the agent copy is out of date.</strong> Fresh Docker 29
+installs keep images in containerd (<code>docker info -f '{{.Driver}}'</code> prints <code>overlayfs</code>), and there
+cAdvisor reports no containers unless it can reach the containerd socket. Copies of <code>agent/</code> made
+before v0.1.2 do not mount it: copy the compose files again, or add this line to <code>cadvisor</code>'s
+<code>volumes:</code>, then recreate the container.</p>
+<div class="highlight"><pre><span></span><code><span id="__span-9-1"><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/run/containerd/containerd.sock:/run/containerd/containerd.sock:ro</span>
+</span></code></pre></div>
 <div class="admonition danger">
 <p class="admonition-title">Caution</p>
 <p><strong><code>OBS_INGEST_TLS_INSECURE</code> is not a convenience flag.</strong> It disables certificate verification
@@ -1315,8 +1322,8 @@ malformed selector or an unresolvable endpoint passes validation and fails at st
 <code>docker compose logs alloy</code> after the first <code>up</code>.</p>
 <h2 id="verify-the-onboarding">Verify the onboarding<a class="headerlink" href="#verify-the-onboarding" title="Permanent link">&para;</a></h2>
 <p>From the app host:</p>
-<div class="highlight"><pre><span></span><code><span id="__span-9-1">docker<span class="w"> </span>compose<span class="w"> </span>logs<span class="w"> </span>alloy<span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>-i<span class="w"> </span>error<span class="w">     </span><span class="c1"># expect nothing</span>
-</span><span id="__span-9-2">curl<span class="w"> </span>-s<span class="w"> </span>localhost:12345/metrics<span class="w"> </span><span class="p">|</span><span class="w"> </span>head<span class="w">        </span><span class="c1"># Alloy's own UI; /graph shows what it discovered</span>
+<div class="highlight"><pre><span></span><code><span id="__span-10-1">docker<span class="w"> </span>compose<span class="w"> </span>logs<span class="w"> </span>alloy<span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>-i<span class="w"> </span>error<span class="w">     </span><span class="c1"># expect nothing</span>
+</span><span id="__span-10-2">curl<span class="w"> </span>-s<span class="w"> </span>localhost:12345/metrics<span class="w"> </span><span class="p">|</span><span class="w"> </span>head<span class="w">        </span><span class="c1"># Alloy's own UI; /graph shows what it discovered</span>
 </span></code></pre></div>
 <p>From Grafana, within a minute or two: <code>fastapi_requests_total{app="yourapp"}</code> has series, the
 <code>Applications</code> dashboard populates when you pick your <code>app</code>, and a log line for that app carries a
@@ -1326,8 +1333,8 @@ missing, it is the credential — the server's Traefik access log names the user
 and a 401 there is a wrong or mis-escaped hash rather than a wrong URL.</p>
 <h2 id="postgres-metrics">Postgres metrics<a class="headerlink" href="#postgres-metrics" title="Permanent link">&para;</a></h2>
 <p>The exporter connects as its own least-privilege role, not the application user:</p>
-<div class="highlight"><pre><span></span><code><span id="__span-10-1"><span class="nv">POSTGRES_EXPORTER_PASSWORD</span><span class="o">=</span>...<span class="w"> </span>docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>-T<span class="w"> </span>db<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-10-2"><span class="w">  </span>psql<span class="w"> </span>-U<span class="w"> </span>postgres<span class="w"> </span>-d<span class="w"> </span>appdb<span class="w"> </span>-f<span class="w"> </span>-<span class="w"> </span>&lt;<span class="w"> </span>observability/postgres-exporter-init.sql
+<div class="highlight"><pre><span></span><code><span id="__span-11-1"><span class="nv">POSTGRES_EXPORTER_PASSWORD</span><span class="o">=</span>...<span class="w"> </span>docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>-T<span class="w"> </span>db<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-11-2"><span class="w">  </span>psql<span class="w"> </span>-U<span class="w"> </span>postgres<span class="w"> </span>-d<span class="w"> </span>appdb<span class="w"> </span>-f<span class="w"> </span>-<span class="w"> </span>&lt;<span class="w"> </span>observability/postgres-exporter-init.sql
 </span></code></pre></div>
 <p>On a database that does not exist yet, mount that file into <code>/docker-entrypoint-initdb.d/</code>
 instead and set <code>POSTGRES_EXPORTER_PASSWORD</code> on the Postgres container — it reads the variable
@@ -1337,7 +1344,7 @@ out of <code>pg_stat_bgwriter</code> into <code>pg_stat_checkpointer</code>, and
 <code>agent/compose.agent.yml</code> already passes it.</p>
 <h2 id="error-tracking-optionally">Error tracking, optionally<a class="headerlink" href="#error-tracking-optionally" title="Permanent link">&para;</a></h2>
 <p>If the server runs GlitchTip, add the <code>errors</code> extra and one variable:</p>
-<div class="highlight"><pre><span></span><code><span id="__span-11-1"><span class="nt">OBS_ERROR_DSN</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">https://&lt;key&gt;@errors.&lt;domain&gt;/&lt;project-id&gt;</span>
+<div class="highlight"><pre><span></span><code><span id="__span-12-1"><span class="nt">OBS_ERROR_DSN</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">https://&lt;key&gt;@errors.&lt;domain&gt;/&lt;project-id&gt;</span>
 </span></code></pre></div>
 <p>Unset or empty means no error reporting, which is the default. Events arrive tagged with the same
 <code>app</code> / <code>service</code> / <code>env</code> / <code>host</code>, so an issue in GlitchTip and a trace in Tempo describe
