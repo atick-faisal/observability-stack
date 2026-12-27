@@ -7,7 +7,8 @@
 # cannot resolve a container's read-write layer from /var/lib/docker and fails
 # with "failed to identify the read-write layer ID". Reading rootfs paths from
 # the containerd API instead is the documented workaround (google/cadvisor#3709).
-# A Linux VPS uses overlay2 and needs none of this.
+# compose.agent.yml mounts the same socket for Linux hosts on Docker 29; what is
+# specific to Docker Desktop here is privileged: true.
 
 services:
   cadvisor:

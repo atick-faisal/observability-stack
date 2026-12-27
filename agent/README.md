@@ -222,6 +222,11 @@ startup. Watch `docker compose logs alloy` after the first `up`.
 Docker Desktop VM rather than macOS. Both are local-development artifacts; a Linux VPS needs
 neither.
 
+**cAdvisor mounts the containerd socket.** Fresh Docker 29 installs keep images in containerd
+(`docker info -f '{{.Driver}}'` prints `overlayfs`), and there cAdvisor reports no containers
+without it (google/cadvisor#3984). Hosts on `overlay2` do not use it. It grants root-level control
+of the host, as the `docker.sock` mount beside it already does.
+
 ## What it does not do
 
 The agent does not collect its own logs (`obs.logs: "false"` on the alloy service) — a failing

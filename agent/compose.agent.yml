@@ -79,9 +79,8 @@ services:
     mem_limit: 128m
     expose:
       - "8080"
-    # Linux-native. No privileged: true, and no containerd socket — both are
-    # Docker-Desktop/WSL2 artifacts. compose.agent.macos.yml restores them for
-    # local testing.
+    # Linux-native. No privileged: true — that is a Docker-Desktop/WSL2 artifact,
+    # and compose.agent.macos.yml restores it for local testing.
     devices:
       - /dev/kmsg
     volumes:
@@ -90,6 +89,11 @@ services:
       # symlink to /run, so mounting it read-only makes /run read-only too and
       # any later mount under it fails to create its parent directory.
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      # Fresh Docker 29 installs keep images in containerd (`docker info` reports
+      # the overlayfs driver), and there cAdvisor reports no containers at all
+      # without this socket: https://github.com/google/cadvisor/issues/3984
+      # Unused on overlay2. Root-equivalent, but so is docker.sock above.
+      - /run/containerd/containerd.sock:/run/containerd/containerd.sock:ro
       - /sys:/sys:ro
       - /var/lib/docker/:/var/lib/docker:ro
       - /dev/disk/:/dev/disk:ro
