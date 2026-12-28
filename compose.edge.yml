@@ -38,7 +38,7 @@ services:
     # the multi-arch *index*, not a platform manifest, so the same line resolves
     # on an arm64 laptop and an amd64 VPS. Re-pin with:
     #   ./scripts/resolve-digests.sh
-    image: traefik:v3.6@sha256:31267173a15b4944e797a76ffd9c419707c8d8b32fe5b610f80cd0cfa05f372d
+    image: traefik:v3.8@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09
     restart: unless-stopped
     logging: *obs-logging
     # docs/operations.md §10 has the sizing rationale.
