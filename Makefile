@@ -106,7 +106,7 @@ DEMO_DIRS     := demo/app demo/loadgen
 
 .DEFAULT_GOAL := help
 
-.PHONY: help lgtm-up lgtm-down lgtm-logs demo-up demo-down demo-logs verify-signals verify-ingest verify-dashboards verify-errors verify-resilience backup restore glitchtip-up glitchtip-down glitchtip-logs verify-config hooks lint test docs docs-build env-check glitchtip-env-check remote-check print-%
+.PHONY: help lgtm-up lgtm-down lgtm-logs demo-up demo-down demo-logs verify-signals verify-ingest verify-dashboards verify-alerts verify-errors verify-resilience backup restore glitchtip-up glitchtip-down glitchtip-logs verify-config hooks lint test docs docs-build env-check glitchtip-env-check remote-check print-%
 
 env-check:
 	@test -f .env.lgtm || { echo "missing .env.lgtm — cp .env.lgtm.example .env.lgtm"; exit 1; }
@@ -160,6 +160,9 @@ verify-ingest: ## Assert the edge authenticates and routes (needs: make demo-up 
 
 verify-dashboards: ## Assert every panel on every dashboard has data (needs: make demo-up)
 	./scripts/verify-dashboards.sh
+
+verify-alerts: ## Assert every alert rule loads, has data and evaluates (needs: make demo-up)
+	./scripts/verify-alerts.sh
 
 glitchtip-up: glitchtip-env-check ## Start GlitchTip on :8001 — 5 containers, its own Postgres, joins the LGTM stack's obs network
 	$(GT_ENVIRON) $(COMPOSE) $(GT_FILES) up -d $(GT_SVCS)
