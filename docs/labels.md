@@ -162,6 +162,28 @@ cannot be scoped to one app. Their `client` and `server` labels deliberately sta
 because Grafana uses those as node names and clicks through to Tempo's service search on the
 value.
 
+### 3.5 The one exception: the stack's own metrics
+
+Prometheus scrapes the stack's own components directly, without an agent: itself, Grafana, Loki,
+Tempo and node-exporter. Those series carry `app="observability"` and `service`, but **no `env` and
+no `host`**.
+
+The two labels would tell nothing apart, because there is exactly one server. Setting them would
+also cost something: `prometheus.yml` is a fixed file baked into the image, and Prometheus does not
+read environment variables in scrape labels. The values would have to be hard-coded, which is wrong
+on every local run, or templated by a startup script.
+
+Two things follow:
+
+- A query or dashboard about the stack itself selects on `app="observability"` and never filters on
+  `env` or `host`.
+- A dashboard variable built from a metric that both the agents and the stack report has to allow
+  for it. The host dashboard fills `$app` from `node_uname_info`, so the stack's node-exporter leaves
+  that metric out.
+
+This covers the server's own scrape jobs and nothing else. Everything an agent pushes carries all
+four labels.
+
 ## 4. Hard rules
 
 ### 4.1 One spelling per concept, across all three signals

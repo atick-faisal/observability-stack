@@ -52,7 +52,7 @@ Three compose files plus the agent's, merged into one project called `observabil
 
 | File | Adds |
 |---|---|
-| `compose.lgtm.yml` | The deployed shape: prometheus, loki, tempo, grafana. No ports, config baked into the images. |
+| `compose.lgtm.yml` | The deployed shape: prometheus, loki, tempo, grafana, node-exporter. No ports, config baked into the images. |
 | `compose.lgtm.local.yml` | `127.0.0.1` ports, and bind-mounts the configs from the working tree. |
 | `compose.demo.yml` | `demo-api`, `demo-db`, `demo-loadgen`, and the agent's settings. |
 | `agent/compose.agent.yml` | Alloy, cAdvisor, `postgres-exporter` — **used unmodified**. |
