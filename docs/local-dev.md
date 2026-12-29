@@ -97,6 +97,16 @@ quiet period — and the dashboards are provisioned read-only, so nobody notices
 by trying to edit it. A rename in `labels.md` breaks this rather than a graph three months later.
 
 ```bash
+make verify-alerts        # every rule in lgtm/grafana/provisioning/alerting/
+```
+Checks that Grafana loaded each rule, that every metric it reads exists, and that it evaluates
+without error. A broken rule looks exactly like a healthy stack, and most of these stay quiet on an
+error by design. It does not fail on a rule that is firing: "Stack component restarting" fires
+locally once you have stopped and started the demo twice in a day.
+
+Grafana reads alert files only when it starts, so restart it after editing one.
+
+```bash
 make demo-up EDGE=1 && make verify-ingest
 ```
 Routes the agent through Traefik on `*.localhost` instead of straight at the backends, so the

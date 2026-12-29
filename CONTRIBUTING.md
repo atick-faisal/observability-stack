@@ -40,6 +40,7 @@ Then prove it end to end:
 make demo-up
 make verify-signals
 make verify-dashboards
+make verify-alerts
 make demo-down
 ```
 
