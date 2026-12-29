@@ -303,6 +303,7 @@ app host that shares it. A limit converts the second failure into the first.
 | loki | `512m` | |
 | tempo | `512m` | The live-store holds recent traces in memory, capped at 250 MB by default (§4) — this limit is what turns exceeding that into a restart instead of a box-wide OOM. Measured at ~165 MiB under the demo's load on Tempo 3.0. |
 | grafana | `768m` | Query-time aggregation on a wide dashboard is the spike case, and it is not a theoretical one — see "When this was wrong" below, twice. Measured idle at ~178 MiB on Grafana 13. |
+| node-exporter | `64m` | The VPS's own disk, memory and load. Measured at ~8 MiB. |
 | traefik | `128m` | Reverse proxy plus JSON access logging. Watch it if request volume grows a lot. |
 | glitchtip-postgres | `512m` | |
 | glitchtip-valkey | `128m` | Queue and cache; small working set. |
@@ -313,11 +314,11 @@ app host that shares it. A limit converts the second failure into the first.
 | demo-db / demo-api / demo-loadgen | `256m` / `128m` / `96m` | Local only. `demo-loadgen` measured at 73% of a `64m` limit within minutes of `demo-up`, so it got the extra margin. |
 
 **Budget check**, against §1 of `docs/deploy-server.md` ("4 GB works for a handful of apps"): LGTM
-alone — prometheus + loki + tempo + grafana — totals 2.75 GB, leaving headroom for the OS and the
-Docker daemon; `EDGE=1` adds traefik's 128m on top. GlitchTip, deployed as its own service, totals
-about 1.66 GB steady-state (web + worker + postgres + valkey; migrate is transient and exits before
-its limit is concurrent with the others) — comfortably less than the LGTM box, which fits it being
-the smaller of the two stacks.
+alone — prometheus + loki + tempo + grafana + node-exporter — totals 2.81 GB, leaving headroom for
+the OS and the Docker daemon; `EDGE=1` adds traefik's 128m on top. GlitchTip, deployed as its own
+service, totals about 1.66 GB steady-state (web + worker + postgres + valkey; migrate is transient
+and exits before its limit is concurrent with the others) — comfortably less than the LGTM box,
+which fits it being the smaller of the two stacks.
 
 > [!IMPORTANT]
 > **On a platform host, the platform comes out of the same 4 GB.** The budget above counts only
