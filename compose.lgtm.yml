@@ -202,6 +202,13 @@ services:
       # logs a permission error at level=error on every boot.
       GF_PLUGINS_PREINSTALL_DISABLED: "true"
       GF_LOG_LEVEL: warn
+      # Read by provisioning/alerting/notifications.yaml. The placeholders are not
+      # optional: Grafana exits at startup on a contact point with an empty value.
+      # `:-` and not `-`, because .env.lgtm.example leaves these set but blank.
+      # With them, sending fails and is logged, and nothing else is affected.
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-not-configured}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-0}
+      HEARTBEAT_URL: ${HEARTBEAT_URL:-http://localhost:9/not-configured}
     volumes:
       - grafana_data:/var/lib/grafana
     depends_on:

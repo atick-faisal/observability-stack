@@ -1,14 +1,15 @@
 # The stack watching itself: five rules over the metrics Prometheus scrapes from
-# the server's own components (docs/labels.md §3.5 — no `env` or `host` on them).
-# The "Stack health" dashboard draws the same series.
+# the server's own components (docs/labels.md §3.5 — no `env` or `host` on them),
+# and a heartbeat that fires for as long as they can be trusted. The "Stack health"
+# dashboard draws the same series. notifications.yaml says where each one is sent.
 #
 # Write a single `$` in the templates below. Unlike ../datasources/datasources.yaml,
 # Grafana does not expand variables here, so a doubled one reaches the template
 # engine as it is and the message is sent unrendered.
 #
 # When Prometheus itself is down no query here can run. Only the first rule turns
-# that into an alert (`execErrState: Alerting`); the others hold their last state,
-# so one dead Prometheus is one alert rather than five.
+# that into an alert (`execErrState: Alerting`); the other four hold their last
+# state, so one dead Prometheus is one alert rather than five.
 #
 # `noDataState: OK` hides a metric that an upgrade renamed.
 # scripts/verify-alerts.sh is what catches that: it fails if a query returns nothing.
@@ -162,6 +163,39 @@ groups:
                 or
                 (sum by (service) (increase(tempo_live_store_local_failed_flushes_total{app="observability"}[15m]))
                 + sum by (service) (increase(tempo_backend_scheduler_work_flushes_failed_total{app="observability"}[15m])))
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      # Always firing, on purpose. The alarm is its silence: if the VPS, Grafana or
+      # Prometheus dies, the pings stop and the outside service notices. So it asks
+      # Prometheus rather than using a constant, and both states below are OK: the
+      # usual KeepLast would keep pinging with Prometheus dead.
+      - uid: stack-heartbeat
+        title: Stack heartbeat
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: OK
+        labels:
+          # What notifications.yaml routes on, to keep this out of Telegram.
+          heartbeat: "true"
+        annotations:
+          summary: The observability stack is alive
+          description: This always fires. It is a problem only when it stops.
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              refId: A
+              instant: true
+              expr: up{app="observability",service="prometheus"}
           - refId: B
             datasourceUid: __expr__
             model:
