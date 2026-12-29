@@ -131,7 +131,7 @@ jobs:
         run: actionlint
 
   # 🧪 The one that actually catches a label rename or a dashboard that stopped
-  # resolving: bring the demo stack up and assert every signal and every panel.
+  # resolving: bring the demo stack up and assert every signal, panel and alert rule.
   demo:
     name: 🧪 Demo signals + dashboards
     runs-on: ubuntu-latest
@@ -168,6 +168,9 @@ jobs:
 
       - name: ✅ make verify-dashboards
         run: make verify-dashboards
+
+      - name: ✅ make verify-alerts
+        run: make verify-alerts
 
       # Not `make demo-logs` — it passes -f and would hang the job forever.
       - name: 📋 Dump logs on failure

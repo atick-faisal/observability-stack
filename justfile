@@ -34,7 +34,7 @@ compose:
 docs:
     make docs-build
 
-# Bring the demo stack up, assert every signal and dashboard panel, tear it down. Left running on failure, to inspect.
+# Bring the demo stack up, assert every signal, dashboard panel and alert rule, tear it down. Left running on failure, to inspect.
 demo:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -45,6 +45,7 @@ demo:
     sleep 90 # /ready is not "first scrape has landed"; same margin as ci.yml
     make verify-signals
     make verify-dashboards
+    make verify-alerts
     make demo-down
 
 [working-directory: 'sdk/obstack']
