@@ -1,0 +1,45 @@
+# Where alerts go. Everything reaches Telegram except the heartbeat rule in
+# stack-health.yaml, which pings an outside service that raises the alarm when the
+# pings stop.
+#
+# Unlike the rule templates in stack-health.yaml, Grafana does expand `$VAR` here.
+# compose.lgtm.yml sets all three, with placeholders when .env.lgtm does not: an
+# empty value in a contact point stops Grafana from starting.
+
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: Telegram
+    receivers:
+      - type: telegram
+        uid: stack-telegram
+        settings:
+          bottoken: $TELEGRAM_BOT_TOKEN
+          chatid: $TELEGRAM_CHAT_ID
+
+  - orgId: 1
+    name: Heartbeat
+    receivers:
+      - type: webhook
+        uid: stack-heartbeat-webhook
+        # The service counts any request as a ping, so a "resolved" message would
+        # report the stack alive at the moment it stopped being so.
+        disableResolveMessage: true
+        settings:
+          url: $HEARTBEAT_URL
+
+# This replaces the whole policy tree, so a route added in the UI does not survive.
+policies:
+  - orgId: 1
+    receiver: Telegram
+    group_by: [alertname]
+    routes:
+      - receiver: Heartbeat
+        object_matchers:
+          - [heartbeat, "=", "true"]
+        group_wait: 0s
+        # A repeat is only considered once per group_interval, so pings are five to
+        # six minutes apart. .env.lgtm.example tells the operator what to expect.
+        group_interval: 1m
+        repeat_interval: 5m
