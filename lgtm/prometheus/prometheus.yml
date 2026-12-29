@@ -30,7 +30,8 @@ storage:
 
 scrape_configs:
   # Everything else arrives via remote_write from the agents. These are the only
-  # pull targets on the server, and they are the stack watching itself.
+  # pull targets on the server, and they are the stack watching itself. They carry
+  # `app` and `service` but no `env` or `host` — docs/labels.md §3.5 has the reason.
   #
   # Metrics only — the `obs.logs: "false"` on every service in compose.lgtm.yml
   # stays. That flag is about Loki ingesting its own logs, a feedback loop these
@@ -72,3 +73,11 @@ scrape_configs:
         labels:
           app: observability
           service: tempo
+
+  # The box the stack runs on: its disk, memory and load.
+  - job_name: node-exporter
+    static_configs:
+      - targets: ["node-exporter:9100"]
+        labels:
+          app: observability
+          service: node-exporter

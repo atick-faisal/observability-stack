@@ -126,7 +126,7 @@ help: ## List available targets
 	@grep -hE '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) \
 		| awk -F':.*?## ' '{printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
 
-lgtm-up: env-check ## Start the LGTM stack (prometheus, loki, tempo, grafana)
+lgtm-up: env-check ## Start the LGTM stack (prometheus, loki, tempo, grafana, node-exporter)
 	$(COMPOSE) $(SERVER_FILES) up -d --build
 
 lgtm-down: ## Stop the LGTM stack, keeping volumes

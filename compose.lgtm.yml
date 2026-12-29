@@ -250,3 +250,42 @@ services:
       timeout: 10s
       retries: 3
       start_period: 30s
+
+  # The VPS's own disk and memory. An app's agent reports these too when it shares
+  # the box, but they would then stop with that app. The stack has to be able to
+  # tell that its own disk is filling whatever else is deployed beside it.
+  node-exporter:
+    image: prom/node-exporter:v1.13.1
+    restart: unless-stopped
+    logging: *obs-logging
+    # Measured at ~8 MiB with the four collectors below.
+    mem_limit: 64m
+    command:
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+      - --path.rootfs=/host/root
+      # Only what stack health needs. Leaving `uname` off is deliberate: the host
+      # dashboard fills its $app variable from node_uname_info, and these series
+      # carry no env or host (docs/labels.md §3.5), so the stack would be offered
+      # there as an app whose every panel is blank.
+      - --collector.disable-defaults
+      - --collector.cpu
+      - --collector.filesystem
+      - --collector.loadavg
+      - --collector.meminfo
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/host/root:ro
+    labels:
+      # Not *obs-labels: those switch Traefik routing on, and nothing outside `obs`
+      # may reach this.
+      obs.logs: "false"
+    networks:
+      - obs
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:9100/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
