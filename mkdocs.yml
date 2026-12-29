@@ -76,6 +76,8 @@ nav:
 # PNGs the home page embeds; the PNGs themselves stay.
 exclude_docs: |
   archive/
+  features/
+  goal.md
   diagrams/*.html
   diagrams/generate.py
 
