@@ -1,0 +1,172 @@
+# The stack watching itself: five rules over the metrics Prometheus scrapes from
+# the server's own components (docs/labels.md §3.5 — no `env` or `host` on them).
+# The "Stack health" dashboard draws the same series.
+#
+# Write a single `$` in the templates below. Unlike ../datasources/datasources.yaml,
+# Grafana does not expand variables here, so a doubled one reaches the template
+# engine as it is and the message is sent unrendered.
+#
+# When Prometheus itself is down no query here can run. Only the first rule turns
+# that into an alert (`execErrState: Alerting`); the others hold their last state,
+# so one dead Prometheus is one alert rather than five.
+#
+# `noDataState: OK` hides a metric that an upgrade renamed.
+# scripts/verify-alerts.sh is what catches that: it fails if a query returns nothing.
+
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: stack-health
+    folder: Infrastructure
+    interval: 1m
+    rules:
+      - uid: stack-component-down
+        title: Stack component down
+        condition: B
+        # Longer than a redeploy or a Loki restart takes.
+        for: 5m
+        noDataState: Alerting
+        execErrState: Alerting
+        annotations:
+          summary: "{{ or $labels.service `Prometheus` }} is down"
+          description: Prometheus has not been able to scrape it for 5 minutes.
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              refId: A
+              instant: true
+              expr: up{app="observability"}
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: lt, params: [1] }
+
+      # An OOM kill shows up here and nowhere else: the container is back within
+      # seconds, so the rule above never sees it. The window is a day because the
+      # kills were sparse — 22 in 14 days (docs/operations.md §10) — and an hourly
+      # window would have missed them. One restart is a deploy; two is a pattern.
+      - uid: stack-component-restarting
+        title: Stack component restarting
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: KeepLast
+        annotations:
+          summary: "{{ $labels.service }} keeps restarting"
+          description: "It restarted {{ $values.A.Value }} times in the last 24 hours."
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              refId: A
+              instant: true
+              expr: changes(process_start_time_seconds{app="observability"}[1d])
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [1] }
+
+      # Loki and Tempo are limited by age, not size, so a busy week can fill the
+      # disk. 15% of the 60 GB box is 9 GB, which leaves time to react.
+      - uid: stack-disk-low
+        title: Server disk space low
+        condition: B
+        for: 10m
+        noDataState: OK
+        execErrState: KeepLast
+        annotations:
+          summary: "The server's disk {{ $labels.device }} is almost full"
+          description: '{{ printf "%.1f" $values.A.Value }}% is free.'
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                min by (device) (100
+                * node_filesystem_avail_bytes{app="observability",fstype=~"ext[234]|xfs|btrfs|zfs"}
+                / node_filesystem_size_bytes{app="observability",fstype=~"ext[234]|xfs|btrfs|zfs"})
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: lt, params: [15] }
+
+      - uid: stack-memory-low
+        title: Server memory low
+        condition: B
+        for: 10m
+        noDataState: OK
+        execErrState: KeepLast
+        annotations:
+          summary: The server is running out of memory
+          description: '{{ printf "%.1f" $values.A.Value }}% is available.'
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                100 * node_memory_MemAvailable_bytes{app="observability"}
+                / node_memory_MemTotal_bytes{app="observability"}
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: lt, params: [10] }
+
+      # Both keep answering pushes with a success while the data is being lost, so
+      # push errors would not show this. These counters were picked by making the
+      # storage read-only and then full, and watching which ones moved. Tempo needs
+      # two: on a full disk it never gets as far as the block flush.
+      - uid: stack-writes-failing
+        title: Stack writes failing
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: KeepLast
+        annotations:
+          summary: "{{ $labels.service }} cannot write to its storage"
+          description: Data it has already accepted may be lost. Check the disk and its container log.
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 900, to: 0 }
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                sum by (service) (increase(loki_ingester_chunks_flush_failures_total{app="observability"}[15m]))
+                or
+                (sum by (service) (increase(tempo_live_store_local_failed_flushes_total{app="observability"}[15m]))
+                + sum by (service) (increase(tempo_backend_scheduler_work_flushes_failed_total{app="observability"}[15m])))
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
