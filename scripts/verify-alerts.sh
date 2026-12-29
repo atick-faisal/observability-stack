@@ -8,7 +8,10 @@
 # Exit code is the number of failed checks, so it works in CI.
 #
 # It does not ask whether a rule is firing. A firing rule is a working rule, and
-# "restarting" is expected to fire on a laptop where the demo comes and goes.
+# "restarting" is expected to fire on a laptop where the demo comes and goes. The
+# heartbeat is the exception: it has to fire, and reach only its own contact point.
+#
+# It does not prove that a message is delivered: that needs real credentials.
 #
 # The reason this exists: a broken alert rule looks exactly like a healthy stack.
 # Most rules here hold their last state on an error and stay quiet on no data, so
@@ -21,6 +24,7 @@ GRAFANA_URL="${GRAFANA_URL:-http://localhost:3000}"
 ALERT_DIR="${ALERT_DIR:-lgtm/grafana/provisioning/alerting}"
 # Rules evaluate once a minute, so a stack that just started has some still to run.
 EVAL_TIMEOUT="${EVAL_TIMEOUT:-90}"
+HEARTBEAT_UID=stack-heartbeat
 
 failed=0
 step=0
@@ -48,7 +52,8 @@ GF_USER="${GF_USER:-admin}"
 
 grafana() { curl -s --max-time 10 -u "$GF_USER:$GF_PASS" "$GRAFANA_URL$1"; }
 
-# Rules are the only list items in these files that open with a uid.
+# Rules are the only list items in these files that open with a uid. Contact points
+# open with a type.
 UIDS=$(find "$ALERT_DIR" -name '*.yaml' -exec sed -n 's/^ *- uid: *//p' {} + | sort)
 [[ -n "$UIDS" ]] || {
 	printf 'no alert rules under %s\n' "$ALERT_DIR"
@@ -132,15 +137,42 @@ for uid in $UIDS; do
 	fi
 
 	state=$(printf '%s' "$rule" | jq -r .state)
+	if [[ "$uid" == "$HEARTBEAT_UID" ]]; then
+		[[ "$state" == firing ]] &&
+			pass "$uid → firing, as it always should" ||
+			fail "$uid is $state — it must always fire, or the outside service raises an alarm"
+		continue
+	fi
 	pass "$uid → $state"
 	[[ "$state" != firing ]] || printf '%s' "$rule" |
 		jq -r '.alerts[] | select(.state | startswith("Alerting")) | .annotations | .summary + ". " + .description' |
 		while IFS= read -r line; do skip "  firing: $line"; done
 done
 
+# ── 4. they go to the right place ─────────────────────────────────────────────
+check "alerts go to Telegram, and the heartbeat only to its own contact point"
+root=$(grafana /api/v1/provisioning/policies | jq -r '.receiver // empty' 2>/dev/null)
+[[ "$root" == Telegram ]] &&
+	pass "default → Telegram" ||
+	fail "default contact point is '${root:-unknown}', not Telegram"
+
+# Where Grafana's alertmanager really sent it, not what the policy file says. It
+# hears about an alert a moment after the rule fires.
+deadline=$(($(date +%s) + 30))
+while :; do
+	sent_to=$(grafana /api/alertmanager/grafana/api/v2/alerts |
+		jq -r --arg uid "$HEARTBEAT_UID" '
+			[.[] | select(.labels.__alert_rule_uid__ == $uid) | .receivers[].name] | unique | join(", ")' 2>/dev/null)
+	[[ -z "$sent_to" && $(date +%s) -lt $deadline ]] || break
+	sleep 3
+done
+[[ "$sent_to" == Heartbeat ]] &&
+	pass "$HEARTBEAT_UID → Heartbeat" ||
+	fail "$HEARTBEAT_UID goes to '${sent_to:-nowhere}', not only to Heartbeat"
+
 printf '\n'
 if [[ "$failed" -eq 0 ]]; then
-	printf '\033[32mevery alert rule loads, has data and evaluates\033[0m\n'
+	printf '\033[32mevery alert rule loads, has data, evaluates and is routed\033[0m\n'
 else
 	printf '\033[31m%d check(s) failed\033[0m\n' "$failed"
 fi
