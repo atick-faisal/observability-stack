@@ -271,14 +271,40 @@ Note that Loki keeps serving `/loki/api/v1/labels` and `/metrics` throughout, so
 Traefik's access log is JSON and names the ingest user on every request, so push volume is
 attributable per app and a 401 tells you which credential.
 
+### What each alert means
+
+Alerts arrive on Telegram, except the last two rows, which come from outside services.
+[`deploy-server.md` §8](./deploy-server.md#8-alerts) sets all of them up. The **Stack health**
+dashboard in Grafana draws the same numbers the rules read.
+
+| Alert | It means | First thing to do |
+|---|---|---|
+| **Stack component down** | Prometheus could not scrape the named component for 5 minutes. If it names Prometheus, Grafana could not query it, and the other rules are blind until it is back. | `docker ps -a`, then that container's log. |
+| **Stack component restarting** | It restarted more than once in 24 hours. Two deploys in a day also cause this and are harmless. | If you did not deploy, suspect memory: §10 shows how to count the kills. |
+| **Server disk space low** | Less than 15% of a disk has been free for 10 minutes. | "When disk gets tight" in §1. |
+| **Server memory low** | Less than 10% of the server's memory has been available for 10 minutes. | `docker stats` to find what grew, then §10. |
+| **Stack writes failing** | Loki or Tempo could not write to its storage in the last 15 minutes. Apps see no error, but data already accepted may be lost. | `df -h`, then that container's log. |
+| **The heartbeat stopped** | The VPS, Grafana or Prometheus is down, or the server cannot reach the internet. | Check that the VPS answers, then `docker ps -a`. If Telegram also says Prometheus is down, start there. |
+| **The uptime check failed** | The site cannot be reached from outside. If the heartbeat is fine, the stack itself is running. | The proxy's log, then the certificate and DNS. |
+
+A few things that look odd and are normal:
+
+- **A recovery message arrives about 5 minutes late**, and an alert that is still firing is sent
+  again every 4 hours.
+- **"Stack component restarting" stays on for up to a day**, until the restarts are more than 24
+  hours old.
+- **"Stack heartbeat" is always firing in Grafana.** That is its job. It is a problem only when it
+  stops.
+
+Before planned work longer than 5 minutes, add a silence in Grafana under Alerting → Silences. For
+longer than about 10 minutes, also pause the check at the heartbeat service.
+
 ## 9. Out of scope
 
 Listed so their absence reads as a decision rather than an oversight:
 
-- Stack self-monitoring dashboards — the agent does not collect its own logs, and nothing watches
-  the watcher. Read them with `docker compose logs alloy`.
-- Grafana alerting and contact-point provisioning. The `alerting/` provisioning directory exists
-  and is empty.
+- Alerts about your apps, such as error rate or latency. The rules in §8 cover the stack only.
+- Collecting the logs of the stack itself or of the agent. Read them with `docker compose logs`.
 - Pyroscope profiling.
 - Mimir, or any multi-tenancy. Basic auth does not enforce label integrity — a credential for one
   app can write another app's labels. The upgrade path when that stops being acceptable is a
@@ -302,7 +328,7 @@ app host that shares it. A limit converts the second failure into the first.
 | prometheus | `1g` | The one most likely to grow: cardinality, plus the 8h out-of-order head (§1). |
 | loki | `512m` | |
 | tempo | `512m` | The live-store holds recent traces in memory, capped at 250 MB by default (§4) — this limit is what turns exceeding that into a restart instead of a box-wide OOM. Measured at ~165 MiB under the demo's load on Tempo 3.0. |
-| grafana | `768m` | Query-time aggregation on a wide dashboard is the spike case, and it is not a theoretical one — see "When this was wrong" below, twice. Measured idle at ~178 MiB on Grafana 13. |
+| grafana | `768m` | Query-time aggregation on a wide dashboard is the spike case, and it is not a theoretical one — see "When this was wrong" below, twice. Measured idle at ~246 MiB on Grafana 13.2 with the alert rules running, which leaves about 520 MiB for that spike. |
 | node-exporter | `64m` | The VPS's own disk, memory and load. Measured at ~8 MiB. |
 | traefik | `128m` | Reverse proxy plus JSON access logging. Watch it if request volume grows a lot. |
 | glitchtip-postgres | `512m` | |
@@ -336,9 +362,9 @@ not evidence the limit was wrong to set.
 
 ### When this was wrong
 
-Grafana shipped at `256m` against a measured idle of ~178 MiB — 70% of its own limit before
-serving anything. Rendering a dashboard closed the remaining 78 MiB, and the cgroup OOM killer
-took it **22 times in 14 days**, always while someone was browsing.
+Grafana shipped at `256m` against an idle of ~178 MiB, measured before it ran any alert rules. That
+is 70% of its own limit before serving anything. Rendering a dashboard closed the remaining 78 MiB,
+and the cgroup OOM killer took it **22 times in 14 days**, always while someone was browsing.
 
 The symptom did not look like memory. Because Traefik's Docker provider keeps the router on the
 container's labels, each kill deregistered the route, so the browser saw an intermittent **404**

@@ -182,7 +182,7 @@ services:
     restart: unless-stopped
     logging: *obs-logging
     # 768m, after 256m and then 512m both proved too small. Grafana 13 idles at
-    # ~178 MiB here, but rendering a dashboard spikes well past that: 256m got it
+    # ~246 MiB here, but rendering a dashboard spikes well past that: 256m got it
     # OOM-killed 22 times in 14 days, and 512m still 20 times in 47 days, each
     # kill at ~503 MiB anon-rss. Because the router lives on this container's
     # labels (below), each kill deregistered the route — so the browser saw a bare

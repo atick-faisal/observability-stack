@@ -231,5 +231,5 @@ of the host, as the `docker.sock` mount beside it already does.
 
 The agent does not collect its own logs (`obs.logs: "false"` on the alloy service) — a failing
 push logs a line, and tailing your own log makes that line another thing to push. Read them with
-`docker compose logs alloy`. Monitoring the observability stack itself is deliberately out of
-scope — see `docs/operations.md` §9.
+`docker compose logs alloy`. It does not monitor the observability stack either: the server does
+that itself, see `docs/operations.md` §8.
