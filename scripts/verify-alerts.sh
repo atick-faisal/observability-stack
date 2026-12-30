@@ -13,7 +13,7 @@
 # heartbeat is the exception: it has to fire, and reach only its own contact point.
 #
 # OUTAGE=1 adds checks 5-7. They stop Loki and then Prometheus, and assert that the
-# alert and the silence each reach a receiver this script starts. The receiver is
+# alerts and the silence each reach a receiver this script starts. The receiver is
 # added to the real contact points, so the rules, the routing and the timings are the
 # deployed ones, which is why it is slow. Any real destinations in .env.lgtm get the
 # same messages. Whether Telegram itself accepts one still needs real credentials.
@@ -244,6 +244,16 @@ loki_alert() {
 			.status == $status and .labels.alertname == "Stack component down" and .labels.service == "loki")' >/dev/null
 }
 
+# Which "<name> is down" messages were sent since $1, as one line.
+reported_down_since() {
+	received -r --argjson since "$1" '
+		[.[] | select(.to == "/Telegram" and .at >= $since) | .body.alerts[] |
+			select(.status == "firing") | .annotations.summary | select(endswith(" is down"))] |
+		unique | join(", ")'
+}
+
+any_down_since() { [[ -n "$(reported_down_since "$1")" ]]; }
+
 # wait_for <seconds> <command...>, leaving how long it took in $waited.
 wait_for() {
 	local limit="$1" start
@@ -310,18 +320,26 @@ gap=$(received 'map(select(.to == "/Heartbeat").at) + [now | floor] | [.[1:], .[
 	pass "the heartbeat kept going meanwhile, never more than ${gap}s apart" ||
 	fail "the heartbeat paused for ${gap}s with Prometheus up"
 
-# ── 6. the heartbeat stops with Prometheus ────────────────────────────────────
-check "stopping Prometheus stops the heartbeat (about 10 minutes)"
+# ── 6. the heartbeat stops with Prometheus, and only Prometheus is blamed ─────
+check "stopping Prometheus stops the heartbeat and is reported by name (about 10 minutes)"
 # Straight after a ping, so that the next one falls due well inside the wait.
 before=$(pings)
 wait_for "$PING_GAP_MAX" more_pings_than "$before" || fail "no heartbeat to stop"
 before=$(pings)
+stopped=$(date +%s)
 stack stop prometheus
 if wait_for "$PING_GAP_MAX" more_pings_than "$before"; then
 	fail "a heartbeat arrived ${waited}s after Prometheus stopped"
 else
 	pass "no heartbeat for ${waited}s"
 fi
+
+# Every query fails now, so a rule covering several components can blame them all.
+wait_for "$ALERT_TIMEOUT" any_down_since "$stopped"
+blamed=$(reported_down_since "$stopped")
+[[ "$blamed" == "Prometheus is down" ]] &&
+	pass "\"Prometheus is down\" delivered, and no other component blamed" ||
+	fail "with only Prometheus stopped, the messages said: ${blamed:-nothing}"
 
 # ── 7. and comes back with it ─────────────────────────────────────────────────
 # Also the control for check 6: a receiver that had died would be silent too.
