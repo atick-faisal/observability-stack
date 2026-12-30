@@ -1,4 +1,4 @@
-# The stack watching itself: five rules over the metrics Prometheus scrapes from
+# The stack watching itself: six rules over the metrics Prometheus scrapes from
 # the server's own components (docs/labels.md §3.5 — no `env` or `host` on them),
 # and a heartbeat that fires for as long as they can be trusted. The "Stack health"
 # dashboard draws the same series. notifications.yaml says where each one is sent.
@@ -8,8 +8,10 @@
 # engine as it is and the message is sent unrendered.
 #
 # When Prometheus itself is down no query here can run. Only the first rule turns
-# that into an alert (`execErrState: Alerting`); the other four hold their last
-# state, so one dead Prometheus is one alert rather than five.
+# that into an alert (`execErrState: Alerting`); the others hold their last state,
+# so one dead Prometheus is one alert. It has to be a rule of its own: on a failed
+# query Grafana moves every instance a rule already has, so a rule that covers
+# several components would report the healthy ones as down too.
 #
 # `noDataState: OK` hides a metric that an upgrade renamed.
 # scripts/verify-alerts.sh is what catches that: it fails if a query returns nothing.
@@ -22,15 +24,41 @@ groups:
     folder: Infrastructure
     interval: 1m
     rules:
+      - uid: stack-prometheus-down
+        title: Prometheus down
+        condition: B
+        for: 5m
+        noDataState: Alerting
+        execErrState: Alerting
+        annotations:
+          summary: Prometheus is down
+          description: Grafana has not been able to query it for 5 minutes. The other rules are blind until it is back.
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              refId: A
+              instant: true
+              expr: up{app="observability",service="prometheus"}
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: lt, params: [1] }
+
       - uid: stack-component-down
         title: Stack component down
         condition: B
         # Longer than a redeploy or a Loki restart takes.
         for: 5m
-        noDataState: Alerting
-        execErrState: Alerting
+        noDataState: KeepLast
+        execErrState: KeepLast
         annotations:
-          summary: "{{ or $labels.service `Prometheus` }} is down"
+          summary: "{{ $labels.service }} is down"
           description: Prometheus has not been able to scrape it for 5 minutes.
         data:
           - refId: A
@@ -39,7 +67,7 @@ groups:
             model:
               refId: A
               instant: true
-              expr: up{app="observability"}
+              expr: up{app="observability",service!="prometheus"}
           - refId: B
             datasourceUid: __expr__
             model:
