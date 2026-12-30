@@ -11,10 +11,11 @@
 # .env.lgtm may already hold other credentials, and a script that rewrites a
 # secrets file is a script that can lose one.
 #
-# The hash is printed with every $ doubled. That is not decoration: Compose
-# interpolates values it reads from --env-file, so a bcrypt hash written with
-# single $ arrives at Traefik mangled, and the symptom is a 401 that looks exactly
-# like a wrong password. scripts/verify-ingest.sh is what proves it round-trips.
+# The hash is printed twice, because the two places it can go need different
+# escaping. Compose interpolates values it reads from --env-file, so .env.lgtm needs
+# every $ doubled. Dokploy escapes each $ itself, so its environment UI needs them
+# single. The wrong form is a 401 that looks exactly like a wrong password
+# (docs/operations.md §7). scripts/verify-ingest.sh is what proves it round-trips.
 
 set -euo pipefail
 
@@ -55,11 +56,18 @@ cat <<EOF
     OBS_INGEST_USER=$user
     OBS_INGEST_PASSWORD=$password
 
-  On the server, appended to INGEST_USERS in .env.lgtm (comma-separated if it
-  already has entries — note the doubled \$\$, which Compose collapses back):
+  On the server, append ONE of these to INGEST_USERS (comma-separated if it already
+  has entries).
+
+  In .env.lgtm, with every \$ doubled for Compose:
 
     $doubled
 
-  Then \`make lgtm-up\` to re-read it, and ./scripts/verify-ingest.sh to prove it works.
+  In Dokploy's environment UI, with a single \$:
+
+    $entry
+
+  Then \`make lgtm-up\` or deploy again to re-read it, and ./scripts/verify-ingest.sh to
+  prove it works.
 
 EOF

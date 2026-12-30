@@ -88,9 +88,9 @@ cp .env.lgtm.example .env.lgtm
 > Measured: `GF_ADMIN_PASSWORD=ab$$cd` reaches Grafana as `ab$cd`. What you type is not what
 > gets set, and because the admin user is created exactly once, the first login failure is also
 > the point at which fixing it means destroying `grafana_data`. The same trap applies to
-> `INGEST_USERS`, where it is handled for you — see §5, and to `.env.glitchtip` (§7). One rule,
-> everywhere: **anything Compose reads from an `--env-file` or an environment UI is interpolated.**
-> Keep generated secrets alphanumeric and it never fires.
+> `INGEST_USERS`, where the script below handles it for you. Dokploy's environment UI is
+> different: it passes a `$` through unchanged. [`operations.md` §7](./operations.md#7-the-trap) has
+> the rule for each place. Keep generated secrets alphanumeric and it never matters.
 
 The three alert settings can stay blank until §8.
 
@@ -101,8 +101,10 @@ Then mint one ingest credential per app+env:
 ```
 
 It prints both halves — what goes in the app host's `.env.agent`, and the bcrypt hash to append
-to `INGEST_USERS` here, already `$$`-doubled. It edits neither file: `.env.lgtm` may already
-hold other credentials, and a script that rewrites a secrets file is a script that can lose one.
+to `INGEST_USERS` here, in two forms: `$$`-doubled for `.env.lgtm`, and with a single `$` for
+Dokploy's environment UI. Using the wrong one gives a 401 on every push. It edits neither file:
+`.env.lgtm` may already hold other credentials, and a script that rewrites a secrets file is a
+script that can lose one.
 
 > [!WARNING]
 > **Replace the default `INGEST_USERS` value before this is reachable.** It ships as `demo:demo`,

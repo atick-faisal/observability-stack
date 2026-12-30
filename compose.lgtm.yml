@@ -102,10 +102,11 @@ services:
       # closed with a 404 rather than serving unauthenticated.
       #
       # INGEST_USERS is user:bcrypt-hash, comma-separated for more than one, and
-      # the hash must be written with $$ doubled — Compose interpolates values it
-      # reads from --env-file, so a single $ is eaten. scripts/add-ingest-user.sh
-      # prints the line already doubled; scripts/verify-ingest.sh proves it, since
-      # a mis-escaped hash is a 401 indistinguishable from a wrong password.
+      # in .env.lgtm the hash must be written with $$ doubled — Compose interpolates
+      # values it reads from --env-file, so a single $ is eaten. Dokploy's UI takes a
+      # single $ (docs/operations.md §7). scripts/add-ingest-user.sh prints both
+      # forms; scripts/verify-ingest.sh proves it, since a mis-escaped hash is a 401
+      # indistinguishable from a wrong password.
       traefik.http.middlewares.obs-ingest-auth.basicauth.users: ${INGEST_USERS:?set INGEST_USERS in .env.lgtm — scripts/add-ingest-user.sh mints one}
       # Strips Authorization before proxying. Prometheus and Loki have no use for
       # it, and it would otherwise reach them and their logs.
