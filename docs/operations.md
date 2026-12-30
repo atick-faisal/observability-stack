@@ -230,6 +230,20 @@ Two consequences:
 **`.env.glitchtip` is the opposite.** It is handed to containers via `env_file:` and is *not*
 interpolated, so a `$` there is literal. Two files, two rules — which is why they are two files.
 
+**Dokploy's environment UI is literal too.** Dokploy escapes each `$` before Compose reads it, so
+what you type is what the container gets. Write `INGEST_USERS` there with a **single** `$`.
+Confirmed on Dokploy v0.30.10.
+
+> [!WARNING]
+> **A doubled `$$` in Dokploy locks every agent out.** The hash reaches Traefik as `$$2y$$…`, which
+> no password matches, so every push gets a 401 and the agents drop their data. Older Dokploy
+> versions needed the doubling, so an upgrade breaks a working value at the next deploy. To check, on
+> the server:
+>
+> ```bash
+> docker inspect <prometheus-container> | grep basicauth.users    # one $ before 2y, not two
+> ```
+
 ## 8. Health and first response
 
 ```bash
