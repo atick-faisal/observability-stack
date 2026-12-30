@@ -44,10 +44,11 @@ make verify-alerts
 make demo-down
 ```
 
-If your change touches the edge or the agent's buffering, the matching targets are
-`make demo-up EDGE=1 && make verify-ingest` and
-`make demo-up SECOND_AGENT=1 && make verify-resilience`. The latter simulates a real
-15-minute outage, so give it time.
+If your change touches the edge, the agent's buffering or the alerts, the matching targets
+are `make demo-up EDGE=1 && make verify-ingest`,
+`make demo-up SECOND_AGENT=1 && make verify-resilience` and
+`make lgtm-up && make verify-alerts OUTAGE=1`. The last two break the stack and wait for it
+to recover, so give each of them about 25 minutes.
 
 Scripts under `scripts/` are checked with `shellcheck --severity=warning`, and workflow
 files with `actionlint`. CI runs all of the above.
