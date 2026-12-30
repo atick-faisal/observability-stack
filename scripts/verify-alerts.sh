@@ -4,6 +4,7 @@
 # has data behind it. Run it a minute or so after the stack is up:
 #
 #   make demo-up && ./scripts/verify-alerts.sh
+#   OUTAGE=1 ./scripts/verify-alerts.sh    # also break the stack; about 25 minutes
 #
 # Exit code is the number of failed checks, so it works in CI.
 #
@@ -11,7 +12,11 @@
 # "restarting" is expected to fire on a laptop where the demo comes and goes. The
 # heartbeat is the exception: it has to fire, and reach only its own contact point.
 #
-# It does not prove that a message is delivered: that needs real credentials.
+# OUTAGE=1 adds checks 5-7. They stop Loki and then Prometheus, and assert that the
+# alert and the silence each reach a receiver this script starts. The receiver is
+# added to the real contact points, so the rules, the routing and the timings are the
+# deployed ones, which is why it is slow. Any real destinations in .env.lgtm get the
+# same messages. Whether Telegram itself accepts one still needs real credentials.
 #
 # The reason this exists: a broken alert rule looks exactly like a healthy stack.
 # Most rules here hold their last state on an error and stay quiet on no data, so
@@ -25,6 +30,15 @@ ALERT_DIR="${ALERT_DIR:-lgtm/grafana/provisioning/alerting}"
 # Rules evaluate once a minute, so a stack that just started has some still to run.
 EVAL_TIMEOUT="${EVAL_TIMEOUT:-90}"
 HEARTBEAT_UID=stack-heartbeat
+
+COMPOSE_PROJECT="${COMPOSE_PROJECT_NAME:-observability}"
+RECEIVER="$COMPOSE_PROJECT-alert-receiver"
+# Up to a minute to notice, `for: 5m`, then group_wait. A resolve waits for Grafana's
+# default 5m group_interval instead. Measured at 365s and 298s.
+ALERT_TIMEOUT="${ALERT_TIMEOUT:-600}"
+# Pings are five to six minutes apart (notifications.yaml). Check 5 proves they stay
+# within this, which is what lets check 6 call the same length of silence a stop.
+PING_GAP_MAX="${PING_GAP_MAX:-420}"
 
 failed=0
 step=0
@@ -50,7 +64,7 @@ if [[ -z "$GF_USER" && -f .env.lgtm ]]; then
 fi
 GF_USER="${GF_USER:-admin}"
 
-grafana() { curl -s --max-time 10 -u "$GF_USER:$GF_PASS" "$GRAFANA_URL$1"; }
+grafana() { curl -s --max-time 10 -u "$GF_USER:$GF_PASS" "$GRAFANA_URL$1" "${@:2}"; }
 
 # Rules are the only list items in these files that open with a uid. Contact points
 # open with a type.
@@ -170,10 +184,151 @@ done
 	pass "$HEARTBEAT_UID → Heartbeat" ||
 	fail "$HEARTBEAT_UID goes to '${sent_to:-nowhere}', not only to Heartbeat"
 
-printf '\n'
-if [[ "$failed" -eq 0 ]]; then
-	printf '\033[32mevery alert rule loads, has data, evaluates and is routed\033[0m\n'
+finish() {
+	printf '\n'
+	if [[ "$failed" -eq 0 ]]; then
+		printf '\033[32m%s\033[0m\n' "$1"
+	else
+		printf '\033[31m%d check(s) failed\033[0m\n' "$failed"
+	fi
+	exit "$failed"
+}
+
+# Nothing is broken on purpose while something is already broken.
+[[ -n "${OUTAGE:-}" && "$failed" -eq 0 ]] ||
+	finish "every alert rule loads, has data, evaluates and is routed"
+
+# ── the slow part ─────────────────────────────────────────────────────────────
+CONTACT_POINTS=/api/v1/provisioning/contact-points
+
+# By project label, so it works on whichever compose files started the stack.
+stack() { docker compose -p "$COMPOSE_PROJECT" "$@" >/dev/null 2>&1; }
+
+detach_receiver() {
+	grafana "$CONTACT_POINTS/verify-Telegram" -X DELETE >/dev/null
+	grafana "$CONTACT_POINTS/verify-Heartbeat" -X DELETE >/dev/null
+	docker rm -f "$RECEIVER" >/dev/null 2>&1
+}
+
+# Everything here also has to be undone when the script is interrupted.
+cleanup() {
+	stack start prometheus loki
+	if [[ "$failed" -gt 0 ]]; then
+		printf '\nwhat the receiver got:\n'
+		docker logs "$RECEIVER" 2>&1 | tail -20
+	fi
+	detach_receiver
+}
+
+# Adds the receiver beside the real destination of a contact point. Copying
+# disableResolveMessage matters: on the heartbeat, a "resolved" would be a ping.
+attach_receiver() {
+	grafana "$CONTACT_POINTS" |
+		jq --arg name "$1" --arg url "http://$RECEIVER:8080/$1" '
+			map(select(.name == $name))[0] |
+			{uid: ("verify-" + $name), name, type: "webhook", settings: {url: $url}, disableResolveMessage}' |
+		grafana "$CONTACT_POINTS" -f -X POST -H 'Content-Type: application/json' -d @- >/dev/null
+}
+
+# Every message so far, as one array of {at, to, body}.
+received() { docker logs "$RECEIVER" 2>/dev/null | jq -s "$@"; }
+
+pings() { received 'map(select(.to == "/Heartbeat")) | length'; }
+
+more_pings_than() { [[ "$(pings)" -gt "$1" ]]; }
+
+# $1 is firing or resolved.
+loki_alert() {
+	received -e --arg status "$1" '
+		any(.[] | select(.to == "/Telegram") | .body.alerts[];
+			.status == $status and .labels.alertname == "Stack component down" and .labels.service == "loki")' >/dev/null
+}
+
+# wait_for <seconds> <command...>, leaving how long it took in $waited.
+wait_for() {
+	local limit="$1" start
+	shift
+	start=$(date +%s)
+	until "$@"; do
+		waited=$(($(date +%s) - start))
+		[[ "$waited" -lt "$limit" ]] || return 1
+		sleep 5
+	done
+	waited=$(($(date +%s) - start))
+}
+
+# ── 5. a real failure is delivered, and so is its end ─────────────────────────
+check "stopping Loki is reported, and so is its recovery (about 15 minutes)"
+detach_receiver # left behind if an earlier run was killed
+trap cleanup EXIT
+docker run -d --name "$RECEIVER" --network "${COMPOSE_PROJECT}_obs" python:3.13-slim python -c '
+import http.server, json, time
+
+class Receiver(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.send_response(200)
+        self.end_headers()
+        print(json.dumps({"at": int(time.time()), "to": self.path, "body": body}), flush=True)
+
+    def log_message(self, *args):
+        pass
+
+http.server.HTTPServer(("", 8080), Receiver).serve_forever()
+' >/dev/null || {
+	fail "cannot start the receiver container"
+	finish
+}
+for name in Telegram Heartbeat; do
+	attach_receiver "$name" || {
+		fail "cannot add the receiver to the $name contact point"
+		finish
+	}
+done
+
+wait_for "$PING_GAP_MAX" more_pings_than 0 &&
+	pass "the heartbeat reaches the receiver" ||
+	fail "no heartbeat within ${PING_GAP_MAX}s"
+
+stack stop loki
+if wait_for "$ALERT_TIMEOUT" loki_alert firing; then
+	pass "\"loki is down\" delivered ${waited}s after it stopped"
 else
-	printf '\033[31m%d check(s) failed\033[0m\n' "$failed"
+	fail "no alert about Loki within ${ALERT_TIMEOUT}s"
 fi
-exit "$failed"
+
+stack start loki
+if wait_for "$ALERT_TIMEOUT" loki_alert resolved; then
+	pass "its recovery delivered ${waited}s after it started"
+else
+	fail "no recovery message about Loki within ${ALERT_TIMEOUT}s"
+fi
+
+# Up to now, not up to the last ping, so one that stopped part way is caught too.
+gap=$(received 'map(select(.to == "/Heartbeat").at) + [now | floor] | [.[1:], .[:-1]] | transpose | map(.[0] - .[1]) | max // 9999')
+[[ "$gap" -le "$PING_GAP_MAX" ]] &&
+	pass "the heartbeat kept going meanwhile, never more than ${gap}s apart" ||
+	fail "the heartbeat paused for ${gap}s with Prometheus up"
+
+# ── 6. the heartbeat stops with Prometheus ────────────────────────────────────
+check "stopping Prometheus stops the heartbeat (about 10 minutes)"
+# Straight after a ping, so that the next one falls due well inside the wait.
+before=$(pings)
+wait_for "$PING_GAP_MAX" more_pings_than "$before" || fail "no heartbeat to stop"
+before=$(pings)
+stack stop prometheus
+if wait_for "$PING_GAP_MAX" more_pings_than "$before"; then
+	fail "a heartbeat arrived ${waited}s after Prometheus stopped"
+else
+	pass "no heartbeat for ${waited}s"
+fi
+
+# ── 7. and comes back with it ─────────────────────────────────────────────────
+# Also the control for check 6: a receiver that had died would be silent too.
+check "the heartbeat resumes with Prometheus"
+stack start prometheus
+wait_for "$PING_GAP_MAX" more_pings_than "$before" &&
+	pass "first heartbeat ${waited}s after it started" ||
+	fail "no heartbeat within ${PING_GAP_MAX}s of Prometheus starting"
+
+finish "every alert rule evaluates, and a real failure is delivered"

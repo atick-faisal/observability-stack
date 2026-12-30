@@ -161,7 +161,8 @@ verify-ingest: ## Assert the edge authenticates and routes (needs: make demo-up 
 verify-dashboards: ## Assert every panel on every dashboard has data (needs: make demo-up)
 	./scripts/verify-dashboards.sh
 
-verify-alerts: ## Assert every alert rule loads, has data and evaluates (needs: make demo-up)
+# Make exports command-line variables, which is how OUTAGE=1 reaches the script.
+verify-alerts: ## Assert every alert rule loads, has data and evaluates (needs: make demo-up; OUTAGE=1 also breaks the stack to prove delivery)
 	./scripts/verify-alerts.sh
 
 glitchtip-up: glitchtip-env-check ## Start GlitchTip on :8001 — 5 containers, its own Postgres, joins the LGTM stack's obs network
