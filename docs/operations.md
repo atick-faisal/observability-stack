@@ -279,7 +279,8 @@ dashboard in Grafana draws the same numbers the rules read.
 
 | Alert | It means | First thing to do |
 |---|---|---|
-| **Stack component down** | Prometheus could not scrape the named component for 5 minutes. If it names Prometheus, Grafana could not query it, and the other rules are blind until it is back. | `docker ps -a`, then that container's log. |
+| **Prometheus down** | Grafana could not query Prometheus for 5 minutes. The other rules are blind until it is back. | `docker ps -a`, then its container's log. |
+| **Stack component down** | Prometheus could not scrape the named component for 5 minutes. | `docker ps -a`, then that container's log. |
 | **Stack component restarting** | It restarted more than once in 24 hours. Two deploys in a day also cause this and are harmless. | If you did not deploy, suspect memory: §10 shows how to count the kills. |
 | **Server disk space low** | Less than 15% of a disk has been free for 10 minutes. | "When disk gets tight" in §1. |
 | **Server memory low** | Less than 10% of the server's memory has been available for 10 minutes. | `docker stats` to find what grew, then §10. |
