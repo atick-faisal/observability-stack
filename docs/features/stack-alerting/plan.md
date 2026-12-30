@@ -1,7 +1,7 @@
 ---
 slug: stack-alerting
 title: Alerting and stack self-monitoring
-status: in-progress
+status: shipped
 created: 2026-12-29
 ---
 
