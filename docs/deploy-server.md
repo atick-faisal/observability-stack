@@ -92,6 +92,8 @@ cp .env.lgtm.example .env.lgtm
 > everywhere: **anything Compose reads from an `--env-file` or an environment UI is interpolated.**
 > Keep generated secrets alphanumeric and it never fires.
 
+The three alert settings can stay blank until §8.
+
 Then mint one ingest credential per app+env:
 
 ```bash
@@ -266,9 +268,101 @@ becoming an issue tagged with the same `app`/`env`/`host` the dashboards filter 
 through `docker compose exec` and `localhost:8001`, so it only checks a **local** GlitchTip. For
 a deployed one, run it on the VPS or check the UI.
 
-## 8. After the first deploy
+## 8. Alerts
 
-- [`operations.md`](./operations.md) — retention, backups, cardinality, upgrades.
+The stack watches itself, but until this section is done nobody is told when it breaks: the rules
+run and the messages go nowhere. Three outside pieces are needed, because no single one sees
+every failure:
+
+| | Tells you about |
+|---|---|
+| **Telegram** | Anything Grafana can still see: a component down or restarting, low disk or memory, failing writes |
+| **Heartbeat** | The whole VPS, Grafana or Prometheus being dead. A dead server cannot send a message, so an outside service raises the alarm when the pings stop |
+| **Uptime check** | A broken proxy or a bad certificate. The heartbeat misses these, because outgoing pings still work |
+
+[`operations.md` §8](./operations.md#what-each-alert-means) says what each alert means and what to
+do about it.
+
+### Telegram
+
+1. Message [@BotFather](https://t.me/BotFather), send `/newbot` and follow the prompts. It gives you
+   the token.
+2. Send the new bot any message, because a bot cannot start a conversation. To use a group instead,
+   add the bot to it and send `/start@<your_bot>` there. By default a bot in a group does not see
+   ordinary messages.
+3. Read the chat ID, which is the number in `"chat":{"id":…}`:
+
+   ```bash
+   curl -s "https://api.telegram.org/bot<token>/getUpdates"
+   ```
+
+   A group's ID is negative; keep the minus sign. An empty `result` means the bot has seen no
+   message in the last 24 hours, so repeat step 2.
+4. Check the pair before deploying it. A wrong token or ID does not stop Grafana from starting. It
+   only logs an error when it fails to send:
+
+   ```bash
+   curl -s "https://api.telegram.org/bot<token>/sendMessage" -d chat_id=<chat-id> -d text=test
+   ```
+
+> [!NOTE]
+> When Telegram upgrades a group to a supergroup, the group gets a new chat ID. If alerts stop
+> after a change to the group, repeat step 3.
+
+### Heartbeat
+
+Use any service that alerts when pings stop. With [healthchecks.io](https://healthchecks.io):
+
+1. Create a check with a **period of 5 minutes** and a **grace time of 10 minutes**. Pings arrive
+   five to six minutes apart, so a shorter grace time risks false alarms.
+2. Choose how it notifies you. This must not depend on this server.
+3. Copy the ping URL. Treat it as a secret: anyone who has it can fake a ping.
+
+You are told about 15 minutes after the last ping.
+
+### Deploy the three values
+
+Set them in `.env.lgtm`, or in the platform's environment UI, and deploy again:
+
+```
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_CHAT_ID=
+HEARTBEAT_URL=
+```
+
+The check at the heartbeat service should turn green within a few minutes.
+
+### Uptime check
+
+Nothing to configure here: point any hosted uptime service at these two addresses. Neither needs a
+login.
+
+| Address | Healthy answer |
+|---|---|
+| `https://grafana.<domain>/api/health` | 200 |
+| `https://errors.<domain>/_health/` | 200, only if you run GlitchTip |
+
+> [!IMPORTANT]
+> **Check that the plan you pick also reports certificate problems.** Not all of them do.
+> UptimeRobot, for example, had it only in its paid plans in December 2026.
+
+### Prove it
+
+Stop Loki on the server and wait. This is safe for a few minutes: the agents keep their logs on
+disk and send them once it is back.
+
+```bash
+docker ps --format '{{.Names}}' | grep loki      # the platform chooses the name
+docker stop <loki-container>                     # "loki is down" arrives after about 6 minutes
+docker start <loki-container>                    # its recovery arrives after about 5 more
+```
+
+Then do the same with Prometheus. Telegram reports it, and after about 15 minutes the heartbeat
+service does too. Start it again once both have arrived.
+
+## 9. After the first deploy
+
+- [`operations.md`](./operations.md) — retention, backups, cardinality, upgrades, alerts.
 - [`onboard-app.md`](./onboard-app.md) — pointing the first app at `ingest.<domain>`.
 
 Back up before you need to: `make backup` covers the two things that cannot be rebuilt from git,
