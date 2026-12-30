@@ -62,8 +62,8 @@ x-obs-logging: &obs-logging
 x-obs-labels: &obs-labels
   # The agent tails every container on the host by default, which is right on an
   # app host. Here the server and the demo share one box, so without this Loki
-  # would ingest its own logs under app=demo. Stack self-monitoring is out of
-  # scope for v1 (PLAN §10).
+  # would ingest its own logs under app=demo. The stack watches itself through
+  # metrics only (lgtm/prometheus/prometheus.yml has the reason).
   obs.logs: "false"
   traefik.enable: "true"
   # Which of the two networks Traefik should dial the container on. Without it,
