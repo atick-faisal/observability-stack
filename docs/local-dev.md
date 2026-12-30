@@ -107,6 +107,15 @@ locally once you have stopped and started the demo twice in a day.
 Grafana reads alert files only when it starts, so restart it after editing one.
 
 ```bash
+make verify-alerts OUTAGE=1    # ~25 minutes
+```
+The same, then it breaks the stack to prove that someone would be told. It stops Loki and expects
+the alert and then its recovery to arrive, and stops Prometheus and expects the heartbeat to go
+quiet. The messages go to a small receiver container that it adds to the real contact points and
+removes afterwards. If `.env.lgtm` has a real Telegram chat or heartbeat URL in it, those get the
+messages too. `make lgtm-up` is enough for this one; it does not need the demo app.
+
+```bash
 make demo-up EDGE=1 && make verify-ingest
 ```
 Routes the agent through Traefik on `*.localhost` instead of straight at the backends, so the
