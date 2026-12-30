@@ -49,8 +49,11 @@ An application-independent Grafana LGTM stack. One deployment on a VPS serves ev
 * 💾 **Outage-proof** — the agent buffers all three signals to disk and replays them with their
   original timestamps
 * 🐍 **A four-step SDK** — `obstack` wires up a FastAPI app in one call
-* ✅ **Verified, not assumed** — `make verify-signals` / `verify-dashboards` / `verify-resilience`
-  fail the build rather than a graph three months later
+* 🚨 **Watches itself** — alerts on the stack's own health go to Telegram, and a heartbeat to an
+  outside service tells you when the whole server is down. Setup is in §8 of
+  [`docs/deploy-server.md`](./docs/deploy-server.md)
+* ✅ **Verified, not assumed** — `make verify-signals` / `verify-dashboards` / `verify-alerts` /
+  `verify-resilience` fail the build rather than a graph three months later
 * 🐛 **Opt-in error tracking** — GlitchTip, separate so a metrics-only stack doesn't pay for it
 
 > [!IMPORTANT]
@@ -88,6 +91,7 @@ make lgtm-up       # start the LGTM stack
 make demo-up       # start the local end-to-end demo (app + db + loadgen)
 make verify-signals   # assert every signal arrives, with the label contract intact
 make verify-dashboards   # assert every panel on every dashboard has data
+make verify-alerts   # assert every alert rule loads, has data and evaluates
 ```
 
 > [!TIP]

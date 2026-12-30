@@ -89,7 +89,7 @@ exemplars exist, span-metrics use the same label vocabulary and join with `fasta
 and Tempo's service graph has a `demo-loadgen → demo-api` edge.
 
 ```bash
-make verify-dashboards    # every panel target across all three dashboards
+make verify-dashboards    # every panel target on every dashboard
 ```
 Extracts every `expr` from every dashboard JSON and asserts each returns data. This exists because
 an expression that returns nothing renders as an empty graph, which is indistinguishable from a

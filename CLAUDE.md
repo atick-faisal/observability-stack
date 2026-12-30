@@ -16,7 +16,7 @@ Run `just` with no arguments to see every recipe. The ones you will need most:
 | `just verify` | Full verification. The entrypoint. |
 | `just verify-fast` | Everything except the demo stack. For the inner loop. |
 | `just sdk` | SDK types, lint and tests on Python 3.11 and 3.13. |
-| `just demo` | Start the demo, assert signals and dashboards, stop it. |
+| `just demo` | Start the demo, assert signals, dashboards and alert rules, stop it. |
 | `make help` | Running, backing up and operating the stack. |
 
 ## Things that will trip you up
