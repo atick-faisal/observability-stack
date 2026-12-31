@@ -85,8 +85,8 @@ services:
       # Not collected — see compose.lgtm.yml.
       obs.logs: "false"
     networks:
-      # `edge` is where it dials the backends, pinned above so it never picks
-      # `obs` and dials them twice over.
+      # `edge` is where it dials the containers it routes to, pinned above so it
+      # never picks `obs` and dials them twice over.
       edge:
         aliases:
           - ingest.${OBS_DOMAIN:-localhost}

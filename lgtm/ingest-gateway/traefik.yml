@@ -1,0 +1,14 @@
+# Static configuration of the ingest gateway. It speaks plain HTTP to the edge proxy,
+# which has already done TLS, the login and the rate limit (compose.lgtm.yml).
+
+global:
+  checkNewVersion: false
+  sendAnonymousUsage: false
+
+entryPoints:
+  ingest:
+    address: ":8080"
+
+providers:
+  file:
+    filename: /etc/traefik/routes.yml
