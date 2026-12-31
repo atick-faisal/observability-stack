@@ -106,7 +106,7 @@ DEMO_DIRS     := demo/app demo/loadgen
 
 .DEFAULT_GOAL := help
 
-.PHONY: help lgtm-up lgtm-down lgtm-logs demo-up demo-down demo-logs verify-signals verify-ingest verify-dashboards verify-alerts verify-errors verify-resilience backup restore glitchtip-up glitchtip-down glitchtip-logs verify-config hooks lint test docs docs-build env-check glitchtip-env-check remote-check print-%
+.PHONY: help lgtm-up lgtm-down lgtm-logs demo-up demo-down demo-logs verify-signals verify-ingest verify-dashboards verify-alerts verify-errors verify-resilience verify-outages backup restore glitchtip-up glitchtip-down glitchtip-logs verify-config hooks lint test docs docs-build env-check glitchtip-env-check remote-check print-%
 
 env-check:
 	@test -f .env.lgtm || { echo "missing .env.lgtm — cp .env.lgtm.example .env.lgtm"; exit 1; }
@@ -184,6 +184,10 @@ verify-errors: ## Assert an unhandled exception reaches GlitchTip (needs: glitch
 # the agent to replay. OUTAGE_SECONDS=120 for a quick one.
 verify-resilience: ## Assert a server outage leaves no gap in any signal (needs: make demo-up; SECOND_AGENT=1 for the out-of-order checks)
 	./scripts/verify-resilience.sh
+
+# Not in CI yet: it fails until the ingest paths survive a stopped backend.
+verify-outages: ## Assert no data is lost when one backend stops or is recreated (needs: make demo-up EDGE=1)
+	./scripts/verify-outages.sh
 
 backup: ## Back up grafana.db and GlitchTip's database (--all adds the TSDBs)
 	./scripts/backup.sh $(ARGS)
