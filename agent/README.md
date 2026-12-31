@@ -135,13 +135,19 @@ Alloy's own UI is on `127.0.0.1:12345` — `/graph` shows every component and wh
 
 All three writers buffer to disk, under `--storage.path` in the `alloy_data` volume, and replay
 with the **original timestamps** — so an outage leaves a continuous line rather than a gap, and
-`docker volume rm` on that volume is the one action that throws the buffer away.
+`docker volume rm` on that volume is the one action that throws the buffer away. Logs are the
+exception once an outage lasts more than about an hour.
 
 | Signal | Mechanism | Roughly how long | The server-side window, which must be at least as wide |
 |---|---|---|---|
 | metrics | `prometheus.remote_write` WAL | 8h (`max_keepalive_time`) | `out_of_order_time_window: 8h` |
 | logs | `loki.write` WAL | 8h (`max_segment_age`), 20 retries ≈ 1h per batch | `reject_old_samples_max_age: 168h` |
 | traces | `otelcol` sending queue on `otelcol.storage.file` | 10 000 batches | none — Tempo accepts any timestamp |
+
+> [!WARNING]
+> **Logs are only safe for about an hour.** Each batch of logs is tried 20 times, which takes about an
+> hour, and is then dropped, although the buffer has room for 8 hours. Metrics and traces are not
+> dropped this early.
 
 > [!WARNING]
 > The server-side column is the half people forget. A buffer whose replay the server rejects as

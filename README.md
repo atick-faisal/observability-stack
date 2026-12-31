@@ -47,7 +47,7 @@ An application-independent Grafana LGTM stack. One deployment on a VPS serves ev
 * 🏷️ **Docker-label discovery** — the agent finds scrape targets and log streams from labels; no
   per-app agent config
 * 💾 **Outage-proof** — the agent buffers all three signals to disk and replays them with their
-  original timestamps
+  original timestamps. Logs are covered for about an hour
 * 🐍 **A four-step SDK** — `obstack` wires up a FastAPI app in one call
 * 🚨 **Watches itself** — alerts on the stack's own health go to Telegram, and a heartbeat to an
   outside service tells you when the whole server is down. Setup is in §8 of
@@ -143,6 +143,10 @@ setup_observability(app, engine=engine)
 
 The agent buffers all three signals to disk and replays them with their original timestamps, so
 a VPS that is down for a while leaves a continuous line rather than a hole.
+
+**Logs have a limit of about an hour.** The agent gives up on a batch of logs after 20 tries, so a
+longer outage loses some of them. Metrics are kept for about 8 hours, and traces for longer than logs
+too: see the table in [`agent/README.md`](./agent/README.md).
 
 > [!WARNING]
 > Each buffer has a server-side window that has to be at least as generous — see the table in
