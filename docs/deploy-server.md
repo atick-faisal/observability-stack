@@ -350,17 +350,32 @@ login.
 
 ### Prove it
 
-Stop Loki on the server and wait. This is safe for a few minutes: the agents keep their logs on
-disk and send them once it is back.
+> [!WARNING]
+> **Do not stop Prometheus, Loki or Tempo to test an alert.** Traefik forgets a container's ingest
+> path as soon as it stops, so agents get a 404 and drop their data instead of keeping it for later.
+> Stopping Loki loses logs. Stopping Prometheus loses metrics, logs and traces, because it also holds
+> the login that all three paths use.
+
+No agent sends data to the two containers below, so stopping them loses nothing that your apps send.
+
+**Telegram.** Stop node-exporter, which reports the server's own disk and memory:
 
 ```bash
-docker ps --format '{{.Names}}' | grep loki      # the platform chooses the name
-docker stop <loki-container>                     # "loki is down" arrives after about 6 minutes
-docker start <loki-container>                    # its recovery arrives after about 5 more
+docker ps --format '{{.Names}}' | grep node-exporter   # the platform chooses the name
+docker stop <node-exporter-container>                  # "node-exporter is down" arrives after about 6 minutes
+docker start <node-exporter-container>                 # its recovery arrives after about 5 more
 ```
 
-Then do the same with Prometheus. Telegram reports it, and after about 15 minutes the heartbeat
-service does too. Start it again once both have arrived.
+**Heartbeat.** Stop Grafana, which sends the pings. Its dashboards are unavailable until you start it
+again:
+
+```bash
+docker ps --format '{{.Names}}' | grep grafana
+docker stop <grafana-container>                        # the heartbeat service reports it after about 15 minutes
+docker start <grafana-container>                       # start it once that has arrived
+```
+
+The uptime check should report Grafana as down too.
 
 ## 9. After the first deploy
 
