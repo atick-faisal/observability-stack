@@ -8,10 +8,10 @@
 # actionlint are equally cheap static checks; demo is the one heavy job — it
 # actually brings the stack up and proves the signals arrive.
 #
-# verify-ingest (needs EDGE=1 + a real Traefik/ACME round trip),
-# verify-resilience (~20 minutes) and verify-alerts OUTAGE=1 (~25 minutes) are
-# deliberately not here — they run weekly instead, in nightly.yml, not on every
-# push.
+# verify-ingest and verify-outages (need EDGE=1 + a real Traefik/ACME round
+# trip), verify-resilience (~20 minutes) and verify-alerts OUTAGE=1 (~25 minutes)
+# are deliberately not here — they run weekly instead, in nightly.yml, not on
+# every push.
 
 name: CI
 
