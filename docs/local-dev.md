@@ -138,6 +138,14 @@ per hostname per hour against you.
 > `make demo-down` before switching `OBS_DOMAIN` or dropping `EDGE=1` avoids it.
 
 ```bash
+make demo-up EDGE=1 && make verify-outages    # ~90 seconds
+```
+Stops Loki, then stops Prometheus, then recreates Prometheus as a deploy does, one at a time and with
+the agent pushing through Traefik. It fails if an ingest path ever answers 404 or 500, or if Alloy's
+own counters say it dropped anything: an agent retries after a 502 or 503, but treats a 404 as final.
+`.env.lgtm` has to accept the demo agent's login, `demo`/`demo` as in the example file.
+
+```bash
 make verify-resilience    # ~22 minutes
 ```
 Stops prometheus, loki, tempo and grafana for fifteen minutes with the app still serving, then

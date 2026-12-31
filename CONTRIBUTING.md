@@ -46,6 +46,7 @@ make demo-down
 
 If your change touches the edge, the agent's buffering or the alerts, the matching targets
 are `make demo-up EDGE=1 && make verify-ingest`,
+`make demo-up EDGE=1 && make verify-outages`,
 `make demo-up SECOND_AGENT=1 && make verify-resilience` and
 `make lgtm-up && make verify-alerts OUTAGE=1`. The last two break the stack and wait for it
 to recover, so give each of them about 25 minutes.
