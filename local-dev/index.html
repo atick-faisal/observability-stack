@@ -1150,30 +1150,39 @@ pointed at the VPS. The push then fails against a self-signed certificate, which
 server-side certificate problem rather than the local shadowing it actually is.
 <code>make demo-down</code> before switching <code>OBS_DOMAIN</code> or dropping <code>EDGE=1</code> avoids it.</p>
 </div>
-<p><div class="highlight"><pre><span></span><code><span id="__span-8-1">make<span class="w"> </span>verify-resilience<span class="w">    </span><span class="c1"># ~22 minutes</span>
+<p><div class="highlight"><pre><span></span><code><span id="__span-8-1">make<span class="w"> </span>demo-up<span class="w"> </span><span class="nv">EDGE</span><span class="o">=</span><span class="m">1</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>make<span class="w"> </span>verify-outages<span class="w">    </span><span class="c1"># ~90 seconds</span>
+</span></code></pre></div>
+Stops Loki, then stops Prometheus, then recreates Prometheus as a deploy does, one at a time and with
+the agent pushing through Traefik. It fails if an ingest path ever answers 404, if the traces path
+answers 500, or if Alloy's own counters say it dropped anything: an agent retries after a 502 or 503,
+but treats a 404 as final, and a 500 too for traces. The one exception is metrics dropped after the
+recreate, which it only reports: the agent loses one scrape of container metrics whenever a container
+is replaced.
+<code>.env.lgtm</code> has to accept the demo agent's login, <code>demo</code>/<code>demo</code> as in the example file.</p>
+<p><div class="highlight"><pre><span></span><code><span id="__span-9-1">make<span class="w"> </span>verify-resilience<span class="w">    </span><span class="c1"># ~22 minutes</span>
 </span></code></pre></div>
 Stops prometheus, loki, tempo and grafana for fifteen minutes with the app still serving, then
 asserts no gap in any signal. <code>OUTAGE_SECONDS=120 make verify-resilience</code> for a quick one. The
 run takes longer than the outage because <code>remote_write</code>'s reconnect backoff dominates the drain —
 measured at 382s to replay to the end of a 901s window. <code>make demo-up SECOND_AGENT=1</code> first adds
 checks 8/9, which force the out-of-order path a single agent can't reach — see <code>agent/README.md</code>.</p>
-<div class="highlight"><pre><span></span><code><span id="__span-9-1">make<span class="w"> </span>hooks<span class="w">                </span><span class="c1"># once per clone — installs the pre-commit hooks</span>
-</span><span id="__span-9-2">make<span class="w"> </span>lint<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>make<span class="w"> </span><span class="nb">test</span><span class="w">    </span><span class="c1"># pyright + ruff on three projects, 41 tests</span>
+<div class="highlight"><pre><span></span><code><span id="__span-10-1">make<span class="w"> </span>hooks<span class="w">                </span><span class="c1"># once per clone — installs the pre-commit hooks</span>
+</span><span id="__span-10-2">make<span class="w"> </span>lint<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>make<span class="w"> </span><span class="nb">test</span><span class="w">    </span><span class="c1"># pyright + ruff on three projects, 41 tests</span>
 </span></code></pre></div>
 <h2 id="error-tracking">Error tracking<a class="headerlink" href="#error-tracking" title="Permanent link">&para;</a></h2>
 <p>Opt-in, and five more containers:</p>
-<div class="highlight"><pre><span></span><code><span id="__span-10-1">cp<span class="w"> </span>.env.glitchtip.example<span class="w"> </span>.env.glitchtip<span class="w">     </span><span class="c1"># SECRET_KEY, POSTGRES_PASSWORD</span>
-</span><span id="__span-10-2">make<span class="w"> </span>glitchtip-up<span class="w">                            </span><span class="c1"># 127.0.0.1:8001</span>
-</span><span id="__span-10-3">./scripts/verify-errors.sh<span class="w"> </span>--bootstrap<span class="w">       </span><span class="c1"># mints an organisation, a project and a DSN</span>
-</span><span id="__span-10-4"><span class="nv">OBS_ERROR_DSN</span><span class="o">=</span>&lt;the<span class="w"> </span>printed<span class="w"> </span>DSN&gt;<span class="w"> </span>make<span class="w"> </span>demo-up
-</span><span id="__span-10-5">make<span class="w"> </span>verify-errors
+<div class="highlight"><pre><span></span><code><span id="__span-11-1">cp<span class="w"> </span>.env.glitchtip.example<span class="w"> </span>.env.glitchtip<span class="w">     </span><span class="c1"># SECRET_KEY, POSTGRES_PASSWORD</span>
+</span><span id="__span-11-2">make<span class="w"> </span>glitchtip-up<span class="w">                            </span><span class="c1"># 127.0.0.1:8001</span>
+</span><span id="__span-11-3">./scripts/verify-errors.sh<span class="w"> </span>--bootstrap<span class="w">       </span><span class="c1"># mints an organisation, a project and a DSN</span>
+</span><span id="__span-11-4"><span class="nv">OBS_ERROR_DSN</span><span class="o">=</span>&lt;the<span class="w"> </span>printed<span class="w"> </span>DSN&gt;<span class="w"> </span>make<span class="w"> </span>demo-up
+</span><span id="__span-11-5">make<span class="w"> </span>verify-errors
 </span></code></pre></div>
 <p>The DSN's host is <code>glitchtip-web:8000</code>, not <code>localhost:8001</code> — it is dialled from inside the
 <code>demo-api</code> container over the <code>obs</code> network. <code>ALLOWED_HOSTS</code> in <code>.env.glitchtip</code> has to contain
 <code>glitchtip-web</code> for the same reason: Django rejects a <code>Host</code> header it does not know with a 400,
 before any view runs.</p>
 <h2 id="stopping">Stopping<a class="headerlink" href="#stopping" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><span id="__span-11-1">make<span class="w"> </span>demo-down<span class="w">      </span><span class="c1"># removes only the demo's own volumes</span>
+<div class="highlight"><pre><span></span><code><span id="__span-12-1">make<span class="w"> </span>demo-down<span class="w">      </span><span class="c1"># removes only the demo's own volumes</span>
 </span></code></pre></div>
 <div class="admonition danger">
 <p class="admonition-title">Caution</p>

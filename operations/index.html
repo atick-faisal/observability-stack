@@ -1361,6 +1361,12 @@ can run; each server-side window follows it, and must be at least as wide.</p>
 </tr>
 </tbody>
 </table>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p><strong>Logs are only safe for about an hour.</strong> The agent tries each batch of logs 20 times, which takes
+about an hour, and then drops it. The 8-hour buffer does not change that, so an outage longer than
+about an hour loses logs. Metrics and traces are not dropped this early.</p>
+</div>
 <p>Shortening either server-side value without shortening the agent's buffer is how you get a
 silent hole. <code>make verify-resilience</code> is the regression test.</p>
 <blockquote>
@@ -1569,7 +1575,7 @@ Confirmed on Dokploy v0.30.10.</p>
 no password matches, so every push gets a 401 and the agents drop their data. Older Dokploy
 versions needed the doubling, so an upgrade breaks a working value at the next deploy. To check, on
 the server:</p>
-<div class="highlight"><pre><span></span><code><span id="__span-4-1">docker<span class="w"> </span>inspect<span class="w"> </span>&lt;prometheus-container&gt;<span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>basicauth.users<span class="w">    </span><span class="c1"># one $ before 2y, not two</span>
+<div class="highlight"><pre><span></span><code><span id="__span-4-1">docker<span class="w"> </span>inspect<span class="w"> </span>&lt;ingest-gateway-container&gt;<span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>basicauth.users<span class="w">    </span><span class="c1"># one $ before 2y, not two</span>
 </span></code></pre></div>
 </div>
 <h2 id="8-health-and-first-response">8. Health and first response<a class="headerlink" href="#8-health-and-first-response" title="Permanent link">&para;</a></h2>
@@ -1581,6 +1587,8 @@ the server:</p>
 <p>Loki and Tempo have no container healthcheck: their images are distroless — <code>grafana/loki:3.7.1</code>
 ships only <code>/usr/bin/loki</code> — so there is no shell, no wget and no curl to run one with. Readiness
 is checked from the host instead.</p>
+<p><code>ingest-gateway</code> has none on purpose. Traefik does not send traffic to a container with a healthcheck
+until its first check passes, so one would make every restart of the gateway lose more data.</p>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
 <p><strong>After a restart, a <code>503</code> from Loki or Tempo is not yet a problem.</strong> Both answer
@@ -1603,6 +1611,14 @@ minutes <em>and</em> the ring is not <code>ACTIVE</code>:</p>
 </tr>
 </thead>
 <tbody>
+<tr>
+<td>Every app stops at the same moment</td>
+<td><code>ingest-gateway</code>. If the ingest paths answer 404 it is not running, and agents are dropping their data. Start it before anything else.</td>
+</tr>
+<tr>
+<td>One signal stops for every app</td>
+<td>That signal's backend. Its ingest path answers 502 while it is away, and agents send the data again later.</td>
+</tr>
 <tr>
 <td>One app's metrics stop, logs continue</td>
 <td>That app's ingest credential, and its <code>expose:</code> — see <code>onboard-app.md</code>.</td>
@@ -1648,7 +1664,7 @@ dashboard in Grafana draws the same numbers the rules read.</p>
 <tr>
 <td><strong>Stack component down</strong></td>
 <td>Prometheus could not scrape the named component for 5 minutes.</td>
-<td><code>docker ps -a</code>, then that container's log.</td>
+<td><code>docker ps -a</code>, then that container's log. If it names <code>ingest-gateway</code>, hurry: agents are dropping all their data.</td>
 </tr>
 <tr>
 <td><strong>Stack component restarting</strong></td>
@@ -1693,6 +1709,14 @@ dashboard in Grafana draws the same numbers the rules read.</p>
 </ul>
 <p>Before planned work longer than 5 minutes, add a silence in Grafana under Alerting → Silences. For
 longer than about 10 minutes, also pause the check at the heartbeat service.</p>
+<p>What planned work costs depends on what you stop:</p>
+<ul>
+<li><strong>Prometheus, Loki or Tempo:</strong> nothing that your apps send, if it is back within about an hour (§1).
+  Agents keep their data and send it again.</li>
+<li><strong><code>ingest-gateway</code>:</strong> all three signals, for as long as it is away. Recreating it takes about a
+  second or two. A deploy does that when its image, its settings or <code>INGEST_USERS</code> changed, which
+  includes adding an app's credential.</li>
+</ul>
 <h2 id="9-out-of-scope">9. Out of scope<a class="headerlink" href="#9-out-of-scope" title="Permanent link">&para;</a></h2>
 <p>Listed so their absence reads as a decision rather than an oversight:</p>
 <ul>
@@ -1744,6 +1768,11 @@ app host that shares it. A limit converts the second failure into the first.</p>
 <td>Query-time aggregation on a wide dashboard is the spike case, and it is not a theoretical one — see "When this was wrong" below, twice. Measured idle at ~246 MiB on Grafana 13.2 with the alert rules running, which leaves about 520 MiB for that spike.</td>
 </tr>
 <tr>
+<td>ingest-gateway</td>
+<td><code>128m</code></td>
+<td>Passes every push on to its backend. Measured at ~20 MiB, both idle and under the demo's load.</td>
+</tr>
+<tr>
 <td>node-exporter</td>
 <td><code>64m</code></td>
 <td>The VPS's own disk, memory and load. Measured at ~8 MiB.</td>
@@ -1791,11 +1820,11 @@ app host that shares it. A limit converts the second failure into the first.</p>
 </tbody>
 </table>
 <p><strong>Budget check</strong>, against §1 of <code>docs/deploy-server.md</code> ("4 GB works for a handful of apps"): LGTM
-alone — prometheus + loki + tempo + grafana + node-exporter — totals 2.81 GB, leaving headroom for
-the OS and the Docker daemon; <code>EDGE=1</code> adds traefik's 128m on top. GlitchTip, deployed as its own
-service, totals about 1.66 GB steady-state (web + worker + postgres + valkey; migrate is transient
-and exits before its limit is concurrent with the others) — comfortably less than the LGTM box,
-which fits it being the smaller of the two stacks.</p>
+alone — prometheus + loki + tempo + grafana + ingest-gateway + node-exporter — totals 2.94 GB,
+leaving headroom for the OS and the Docker daemon; <code>EDGE=1</code> adds traefik's 128m on top. GlitchTip,
+deployed as its own service, totals about 1.66 GB steady-state (web + worker + postgres + valkey;
+migrate is transient and exits before its limit is concurrent with the others) — comfortably less
+than the LGTM box, which fits it being the smaller of the two stacks.</p>
 <div class="admonition warning">
 <p class="admonition-title">Important</p>
 <p><strong>On a platform host, the platform comes out of the same 4 GB.</strong> The budget above counts only

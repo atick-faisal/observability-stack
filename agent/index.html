@@ -1219,7 +1219,8 @@ readable by whoever terminates the connection.</p>
 <h2 id="what-it-holds-on-to-when-the-vps-is-unreachable">What it holds on to when the VPS is unreachable<a class="headerlink" href="#what-it-holds-on-to-when-the-vps-is-unreachable" title="Permanent link">&para;</a></h2>
 <p>All three writers buffer to disk, under <code>--storage.path</code> in the <code>alloy_data</code> volume, and replay
 with the <strong>original timestamps</strong> — so an outage leaves a continuous line rather than a gap, and
-<code>docker volume rm</code> on that volume is the one action that throws the buffer away.</p>
+<code>docker volume rm</code> on that volume is the one action that throws the buffer away. Logs are the
+exception once an outage lasts more than about an hour.</p>
 <table>
 <thead>
 <tr>
@@ -1250,6 +1251,12 @@ with the <strong>original timestamps</strong> — so an outage leaves a continuo
 </tr>
 </tbody>
 </table>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p><strong>Logs are only safe for about an hour.</strong> Each batch of logs is tried 20 times, which takes about an
+hour, and is then dropped, although the buffer has room for 8 hours. Metrics and traces are not
+dropped this early.</p>
+</div>
 <div class="admonition warning">
 <p class="admonition-title">Warning</p>
 <p>The server-side column is the half people forget. A buffer whose replay the server rejects as

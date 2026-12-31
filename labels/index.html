@@ -1489,8 +1489,8 @@ because Grafana uses those as node names and clicks through to Tempo's service s
 value.</p>
 <h3 id="35-the-one-exception-the-stacks-own-metrics">3.5 The one exception: the stack's own metrics<a class="headerlink" href="#35-the-one-exception-the-stacks-own-metrics" title="Permanent link">&para;</a></h3>
 <p>Prometheus scrapes the stack's own components directly, without an agent: itself, Grafana, Loki,
-Tempo and node-exporter. Those series carry <code>app="observability"</code> and <code>service</code>, but <strong>no <code>env</code> and
-no <code>host</code></strong>.</p>
+Tempo, the ingest gateway and node-exporter. Those series carry <code>app="observability"</code> and <code>service</code>,
+but <strong>no <code>env</code> and no <code>host</code></strong>.</p>
 <p>The two labels would tell nothing apart, because there is exactly one server. Setting them would
 also cost something: <code>prometheus.yml</code> is a fixed file baked into the image, and Prometheus does not
 read environment variables in scrape labels. The values would have to be hard-coded, which is wrong

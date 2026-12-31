@@ -1365,10 +1365,11 @@ that are not on its own network — so one set of labels serves both shapes and 
 compose file to keep in sync.</p>
 <div class="admonition warning">
 <p class="admonition-title">Warning</p>
-<p><strong>What shape B shares.</strong> Everything else on that edge network can reach Prometheus, Loki and
-Tempo <em>directly</em>, bypassing the basic auth Traefik applies. The <code>obs</code> network stays private,
-but the edge network is only as trusted as the host. This stack assumes a single-owner box; on a
-shared host that assumption does not hold, and the exposure is real rather than theoretical.</p>
+<p><strong>What shape B shares.</strong> Everything else on that edge network can push metrics, logs and traces
+through the ingest gateway <em>without a login</em>, because the proxy in front of it is what checks the
+login. It cannot query or administer Prometheus, Loki or Tempo: those are only on the private <code>obs</code>
+network. This stack assumes a single-owner box. On a shared host, anyone on that network can write
+false data.</p>
 </div>
 <p>A second ACME client contending for <code>:443</code> buys nothing, which is why B is not simply "run ours
 anyway". On a single box the isolation argument is imaginary — the box dying takes both.</p>
@@ -1382,7 +1383,8 @@ anyway". On a single box the isolation argument is imaginary — the box dying t
 <p>A <code>401</code> there is the point of the whole edge. Then, from an app host with a real credential,
 <code>scripts/verify-ingest.sh</code> asserts the full matrix: a wrong credential gets 401, a right one
 reaches the backend, and every path that is not one of the three ingest paths 404s — including
-<code>/api/v1/query</code>, <code>/-/quit</code> and <code>/api/v1/admin/tsdb/delete_series</code>.</p>
+<code>/api/v1/query</code>, <code>/-/quit</code> and <code>/api/v1/admin/tsdb/delete_series</code>. One check, that the gateway's
+metrics are not on the edge network, only works on the server itself and is skipped elsewhere.</p>
 <p>The three ingest paths are the native upstream ones, unrewritten:</p>
 <table>
 <thead>
@@ -1410,6 +1412,37 @@ reaches the backend, and every path that is not one of the three ingest paths 40
 </tr>
 </tbody>
 </table>
+<p>All three go through one small container, <code>ingest-gateway</code>, which passes each request on to its
+backend. Its labels hold the login and the rate limit. What a path answers tells you which part is
+away:</p>
+<table>
+<thead>
+<tr>
+<th>Answer</th>
+<th>Meaning</th>
+<th>What agents do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>502</code></td>
+<td>The gateway is up, but that backend is stopped or being redeployed</td>
+<td>Keep the data and send it again later</td>
+</tr>
+<tr>
+<td><code>404</code></td>
+<td>The gateway itself is away</td>
+<td>Treat it as final and <strong>drop the data</strong></td>
+</tr>
+</tbody>
+</table>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p><strong>Recreating the gateway causes a short gap.</strong> All three paths are away until the new container is
+up, and whatever arrives during a <code>404</code> is lost. In eight local tests this took between 0.3 and 1.7
+seconds, and two of the eight included a <code>404</code>. A deploy recreates the gateway only when its image,
+its settings or <code>INGEST_USERS</code> changed, so <strong>adding an app's credential causes this gap too</strong>.</p>
+</div>
 <p>A rate limit of 100 req/s average, 200 burst, per client IP sits in front of all three. It is a
 blast-radius guard, not a quota: an agent in a retry loop is indistinguishable from an attack,
 and the cost of being wrong is dropped samples the agent's WAL replays anyway.</p>
@@ -1583,14 +1616,26 @@ login.</p>
 UptimeRobot, for example, had it only in its paid plans in December 2026.</p>
 </div>
 <h3 id="prove-it">Prove it<a class="headerlink" href="#prove-it" title="Permanent link">&para;</a></h3>
-<p>Stop Loki on the server and wait. This is safe for a few minutes: the agents keep their logs on
-disk and send them once it is back.</p>
-<div class="highlight"><pre><span></span><code><span id="__span-17-1">docker<span class="w"> </span>ps<span class="w"> </span>--format<span class="w"> </span><span class="s1">'{{.Names}}'</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>loki<span class="w">      </span><span class="c1"># the platform chooses the name</span>
-</span><span id="__span-17-2">docker<span class="w"> </span>stop<span class="w"> </span>&lt;loki-container&gt;<span class="w">                     </span><span class="c1"># "loki is down" arrives after about 6 minutes</span>
-</span><span id="__span-17-3">docker<span class="w"> </span>start<span class="w"> </span>&lt;loki-container&gt;<span class="w">                    </span><span class="c1"># its recovery arrives after about 5 more</span>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p><strong>Do not stop <code>ingest-gateway</code> to test an alert.</strong> Every push goes through it. While it is stopped,
+agents get a 404 and drop their metrics, logs and traces instead of keeping them for later.</p>
+</div>
+<p>Stopping Prometheus, Loki or Tempo is safe for a short time: agents keep their data and send it again
+(<a href="#5-verify-the-deploy">§5</a>). The two containers below are still the better choice, because no agent
+sends data to them.</p>
+<p><strong>Telegram.</strong> Stop node-exporter, which reports the server's own disk and memory:</p>
+<div class="highlight"><pre><span></span><code><span id="__span-17-1">docker<span class="w"> </span>ps<span class="w"> </span>--format<span class="w"> </span><span class="s1">'{{.Names}}'</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>node-exporter<span class="w">   </span><span class="c1"># the platform chooses the name</span>
+</span><span id="__span-17-2">docker<span class="w"> </span>stop<span class="w"> </span>&lt;node-exporter-container&gt;<span class="w">                  </span><span class="c1"># "node-exporter is down" arrives after about 6 minutes</span>
+</span><span id="__span-17-3">docker<span class="w"> </span>start<span class="w"> </span>&lt;node-exporter-container&gt;<span class="w">                 </span><span class="c1"># its recovery arrives after about 5 more</span>
 </span></code></pre></div>
-<p>Then do the same with Prometheus. Telegram reports it, and after about 15 minutes the heartbeat
-service does too. Start it again once both have arrived.</p>
+<p><strong>Heartbeat.</strong> Stop Grafana, which sends the pings. Its dashboards are unavailable until you start it
+again:</p>
+<div class="highlight"><pre><span></span><code><span id="__span-18-1">docker<span class="w"> </span>ps<span class="w"> </span>--format<span class="w"> </span><span class="s1">'{{.Names}}'</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>grafana
+</span><span id="__span-18-2">docker<span class="w"> </span>stop<span class="w"> </span>&lt;grafana-container&gt;<span class="w">                        </span><span class="c1"># the heartbeat service reports it after about 15 minutes</span>
+</span><span id="__span-18-3">docker<span class="w"> </span>start<span class="w"> </span>&lt;grafana-container&gt;<span class="w">                       </span><span class="c1"># start it once that has arrived</span>
+</span></code></pre></div>
+<p>The uptime check should report Grafana as down too.</p>
 <h2 id="9-after-the-first-deploy">9. After the first deploy<a class="headerlink" href="#9-after-the-first-deploy" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../operations/"><code>operations.md</code></a> — retention, backups, cardinality, upgrades, alerts.</li>
