@@ -141,8 +141,11 @@ per hostname per hour against you.
 make demo-up EDGE=1 && make verify-outages    # ~90 seconds
 ```
 Stops Loki, then stops Prometheus, then recreates Prometheus as a deploy does, one at a time and with
-the agent pushing through Traefik. It fails if an ingest path ever answers 404 or 500, or if Alloy's
-own counters say it dropped anything: an agent retries after a 502 or 503, but treats a 404 as final.
+the agent pushing through Traefik. It fails if an ingest path ever answers 404, if the traces path
+answers 500, or if Alloy's own counters say it dropped anything: an agent retries after a 502 or 503,
+but treats a 404 as final, and a 500 too for traces. The one exception is metrics dropped after the
+recreate, which it only reports: the agent loses one scrape of container metrics whenever a container
+is replaced.
 `.env.lgtm` has to accept the demo agent's login, `demo`/`demo` as in the example file.
 
 ```bash
