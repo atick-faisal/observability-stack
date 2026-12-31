@@ -1,7 +1,7 @@
 ---
 slug: ingest-outages
 title: No data loss when a backend stops or is redeployed
-status: in-progress
+status: shipped
 created: 2026-12-31
 ---
 
