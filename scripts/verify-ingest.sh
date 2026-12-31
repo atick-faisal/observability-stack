@@ -31,6 +31,7 @@ failed=0
 step=0
 
 pass() { printf '  \033[32mPASS\033[0m  %s\n' "$1"; }
+skip() { printf '  \033[33mSKIP\033[0m  %s\n' "$1"; }
 
 fail() {
 	printf '  \033[31mFAIL\033[0m  %s\n' "$1"
@@ -104,20 +105,28 @@ check "the gateway's metrics are not on the edge network"
 # From a container there, because that network is shared with whatever else the edge
 # proxy serves. The ingest port is the control: it proves that the gateway is reachable
 # from here at all, so that a refusal on the metrics port means something.
+#
+# Only possible on the machine that runs the stack. Everything else here also works from
+# an app host (docs/deploy-server.md §5), which has no gateway and maybe no Docker.
 from_edge() {
 	docker run --rm --network "$EDGE_NETWORK" --entrypoint wget "$GATEWAY_IMAGE" \
 		-T 5 -O /dev/null "http://ingest-gateway:$1/metrics" 2>&1
 }
 EDGE_NETWORK="${OBS_EDGE_NETWORK:-observability_edge}"
-GATEWAY_IMAGE=$(sed -n 's/^FROM //p' lgtm/ingest-gateway/Dockerfile)
-control=$(from_edge 8080)
-metrics=$(from_edge 8082)
-if [[ "$control" != *"404 Not Found"* ]]; then
-	fail "cannot reach the gateway from $EDGE_NETWORK, so this proves nothing: $control"
-elif [[ "$metrics" == *"Connection refused"* ]]; then
-	pass "port 8082 refuses connections from $EDGE_NETWORK"
+GATEWAY=$(docker ps -q --filter label=com.docker.compose.service=ingest-gateway 2>/dev/null | head -1)
+if [[ -z "$GATEWAY" ]]; then
+	skip "ingest-gateway does not run on this machine — run this on the server to check it"
 else
-	fail "port 8082 answers on $EDGE_NETWORK: $metrics"
+	GATEWAY_IMAGE=$(docker inspect -f '{{.Config.Image}}' "$GATEWAY")
+	control=$(from_edge 8080)
+	metrics=$(from_edge 8082)
+	if [[ "$control" != *"404 Not Found"* ]]; then
+		fail "cannot reach the gateway from $EDGE_NETWORK, so this proves nothing: $control"
+	elif [[ "$metrics" == *"Connection refused"* ]]; then
+		pass "port 8082 refuses connections from $EDGE_NETWORK"
+	else
+		fail "port 8082 answers on $EDGE_NETWORK: $metrics"
+	fi
 fi
 
 check "the rate limit engages"
