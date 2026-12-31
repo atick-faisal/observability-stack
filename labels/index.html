@@ -536,6 +536,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#35-the-one-exception-the-stacks-own-metrics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.5 The one exception: the stack's own metrics
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1067,6 +1078,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#35-the-one-exception-the-stacks-own-metrics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.5 The one exception: the stack's own metrics
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1465,6 +1487,24 @@ which is what <code>tracesToMetrics</code> does on every trace you open.</p>
 cannot be scoped to one app. Their <code>client</code> and <code>server</code> labels deliberately stay <code>service.name</code>,
 because Grafana uses those as node names and clicks through to Tempo's service search on the
 value.</p>
+<h3 id="35-the-one-exception-the-stacks-own-metrics">3.5 The one exception: the stack's own metrics<a class="headerlink" href="#35-the-one-exception-the-stacks-own-metrics" title="Permanent link">&para;</a></h3>
+<p>Prometheus scrapes the stack's own components directly, without an agent: itself, Grafana, Loki,
+Tempo and node-exporter. Those series carry <code>app="observability"</code> and <code>service</code>, but <strong>no <code>env</code> and
+no <code>host</code></strong>.</p>
+<p>The two labels would tell nothing apart, because there is exactly one server. Setting them would
+also cost something: <code>prometheus.yml</code> is a fixed file baked into the image, and Prometheus does not
+read environment variables in scrape labels. The values would have to be hard-coded, which is wrong
+on every local run, or templated by a startup script.</p>
+<p>Two things follow:</p>
+<ul>
+<li>A query or dashboard about the stack itself selects on <code>app="observability"</code> and never filters on
+  <code>env</code> or <code>host</code>.</li>
+<li>A dashboard variable built from a metric that both the agents and the stack report has to allow
+  for it. The host dashboard fills <code>$app</code> from <code>node_uname_info</code>, so the stack's node-exporter leaves
+  that metric out.</li>
+</ul>
+<p>This covers the server's own scrape jobs and nothing else. Everything an agent pushes carries all
+four labels.</p>
 <h2 id="4-hard-rules">4. Hard rules<a class="headerlink" href="#4-hard-rules" title="Permanent link">&para;</a></h2>
 <h3 id="41-one-spelling-per-concept-across-all-three-signals">4.1 One spelling per concept, across all three signals<a class="headerlink" href="#41-one-spelling-per-concept-across-all-three-signals" title="Permanent link">&para;</a></h3>
 <p><code>env</code> is <code>env</code> in metrics, <code>env</code> in logs, and <code>env</code> in traces. Never <code>environment</code>, never

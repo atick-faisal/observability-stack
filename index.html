@@ -1062,8 +1062,11 @@ An application-independent Grafana LGTM stack. One deployment on a VPS serves ev
 <li>💾 <strong>Outage-proof</strong> — the agent buffers all three signals to disk and replays them with their
   original timestamps</li>
 <li>🐍 <strong>A four-step SDK</strong> — <code>obstack</code> wires up a FastAPI app in one call</li>
-<li>✅ <strong>Verified, not assumed</strong> — <code>make verify-signals</code> / <code>verify-dashboards</code> / <code>verify-resilience</code>
-  fail the build rather than a graph three months later</li>
+<li>🚨 <strong>Watches itself</strong> — alerts on the stack's own health go to Telegram, and a heartbeat to an
+  outside service tells you when the whole server is down. Setup is in §8 of
+  <a href="deploy-server/"><code>docs/deploy-server.md</code></a></li>
+<li>✅ <strong>Verified, not assumed</strong> — <code>make verify-signals</code> / <code>verify-dashboards</code> / <code>verify-alerts</code> /
+  <code>verify-resilience</code> fail the build rather than a graph three months later</li>
 <li>🐛 <strong>Opt-in error tracking</strong> — GlitchTip, separate so a metrics-only stack doesn't pay for it</li>
 </ul>
 <div class="admonition warning">
@@ -1095,6 +1098,7 @@ being optional.</p>
 </span><span id="__span-0-5">make<span class="w"> </span>demo-up<span class="w">       </span><span class="c1"># start the local end-to-end demo (app + db + loadgen)</span>
 </span><span id="__span-0-6">make<span class="w"> </span>verify-signals<span class="w">   </span><span class="c1"># assert every signal arrives, with the label contract intact</span>
 </span><span id="__span-0-7">make<span class="w"> </span>verify-dashboards<span class="w">   </span><span class="c1"># assert every panel on every dashboard has data</span>
+</span><span id="__span-0-8">make<span class="w"> </span>verify-alerts<span class="w">   </span><span class="c1"># assert every alert rule loads, has data and evaluates</span>
 </span></code></pre></div>
 <div class="admonition tip">
 <p class="admonition-title">Tip</p>

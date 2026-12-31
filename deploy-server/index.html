@@ -645,10 +645,82 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#8-after-the-first-deploy" class="md-nav__link">
+  <a href="#8-alerts" class="md-nav__link">
     <span class="md-ellipsis">
       
-        8. After the first deploy
+        8. Alerts
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="8. Alerts">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#telegram" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Telegram
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#heartbeat" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Heartbeat
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#deploy-the-three-values" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Deploy the three values
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#uptime-check" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Uptime check
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#prove-it" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Prove it
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#9-after-the-first-deploy" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9. After the first deploy
       
     </span>
   </a>
@@ -995,10 +1067,82 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#8-after-the-first-deploy" class="md-nav__link">
+  <a href="#8-alerts" class="md-nav__link">
     <span class="md-ellipsis">
       
-        8. After the first deploy
+        8. Alerts
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="8. Alerts">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#telegram" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Telegram
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#heartbeat" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Heartbeat
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#deploy-the-three-values" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Deploy the three values
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#uptime-check" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Uptime check
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#prove-it" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Prove it
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#9-after-the-first-deploy" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9. After the first deploy
       
     </span>
   </a>
@@ -1185,16 +1329,19 @@ authenticated; everything else on that host 404s (§5).</p>
 Measured: <code>GF_ADMIN_PASSWORD=ab$$cd</code> reaches Grafana as <code>ab$cd</code>. What you type is not what
 gets set, and because the admin user is created exactly once, the first login failure is also
 the point at which fixing it means destroying <code>grafana_data</code>. The same trap applies to
-<code>INGEST_USERS</code>, where it is handled for you — see §5, and to <code>.env.glitchtip</code> (§7). One rule,
-everywhere: <strong>anything Compose reads from an <code>--env-file</code> or an environment UI is interpolated.</strong>
-Keep generated secrets alphanumeric and it never fires.</p>
+<code>INGEST_USERS</code>, where the script below handles it for you. Dokploy's environment UI is
+different: it passes a <code>$</code> through unchanged. <a href="../operations/#7-the-trap"><code>operations.md</code> §7</a> has
+the rule for each place. Keep generated secrets alphanumeric and it never matters.</p>
 </div>
+<p>The three alert settings can stay blank until §8.</p>
 <p>Then mint one ingest credential per app+env:</p>
 <div class="highlight"><pre><span></span><code><span id="__span-4-1">./scripts/add-ingest-user.sh<span class="w"> </span>myapp-production
 </span></code></pre></div>
 <p>It prints both halves — what goes in the app host's <code>.env.agent</code>, and the bcrypt hash to append
-to <code>INGEST_USERS</code> here, already <code>$$</code>-doubled. It edits neither file: <code>.env.lgtm</code> may already
-hold other credentials, and a script that rewrites a secrets file is a script that can lose one.</p>
+to <code>INGEST_USERS</code> here, in two forms: <code>$$</code>-doubled for <code>.env.lgtm</code>, and with a single <code>$</code> for
+Dokploy's environment UI. Using the wrong one gives a 401 on every push. It edits neither file:
+<code>.env.lgtm</code> may already hold other credentials, and a script that rewrites a secrets file is a
+script that can lose one.</p>
 <div class="admonition warning">
 <p class="admonition-title">Warning</p>
 <p><strong>Replace the default <code>INGEST_USERS</code> value before this is reachable.</strong> It ships as <code>demo:demo</code>,
@@ -1343,9 +1490,110 @@ it is a URL.</p>
 becoming an issue tagged with the same <code>app</code>/<code>env</code>/<code>host</code> the dashboards filter by — but it reads
 through <code>docker compose exec</code> and <code>localhost:8001</code>, so it only checks a <strong>local</strong> GlitchTip. For
 a deployed one, run it on the VPS or check the UI.</p>
-<h2 id="8-after-the-first-deploy">8. After the first deploy<a class="headerlink" href="#8-after-the-first-deploy" title="Permanent link">&para;</a></h2>
+<h2 id="8-alerts">8. Alerts<a class="headerlink" href="#8-alerts" title="Permanent link">&para;</a></h2>
+<p>The stack watches itself, but until this section is done nobody is told when it breaks: the rules
+run and the messages go nowhere. Three outside pieces are needed, because no single one sees
+every failure:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Tells you about</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Telegram</strong></td>
+<td>Anything Grafana can still see: a component down or restarting, low disk or memory, failing writes</td>
+</tr>
+<tr>
+<td><strong>Heartbeat</strong></td>
+<td>The whole VPS, Grafana or Prometheus being dead. A dead server cannot send a message, so an outside service raises the alarm when the pings stop</td>
+</tr>
+<tr>
+<td><strong>Uptime check</strong></td>
+<td>A broken proxy or a bad certificate. The heartbeat misses these, because outgoing pings still work</td>
+</tr>
+</tbody>
+</table>
+<p><a href="../operations/#what-each-alert-means"><code>operations.md</code> §8</a> says what each alert means and what to
+do about it.</p>
+<h3 id="telegram">Telegram<a class="headerlink" href="#telegram" title="Permanent link">&para;</a></h3>
+<ol>
+<li>Message <a href="https://t.me/BotFather">@BotFather</a>, send <code>/newbot</code> and follow the prompts. It gives you
+   the token.</li>
+<li>Send the new bot any message, because a bot cannot start a conversation. To use a group instead,
+   add the bot to it and send <code>/start@&lt;your_bot&gt;</code> there. By default a bot in a group does not see
+   ordinary messages.</li>
+<li>Read the chat ID, which is the number in <code>"chat":{"id":…}</code>:</li>
+</ol>
+<div class="highlight"><pre><span></span><code><span id="__span-14-1">curl<span class="w"> </span>-s<span class="w"> </span><span class="s2">"https://api.telegram.org/bot&lt;token&gt;/getUpdates"</span>
+</span></code></pre></div>
+<p>A group's ID is negative; keep the minus sign. An empty <code>result</code> means the bot has seen no
+   message in the last 24 hours, so repeat step 2.
+4. Check the pair before deploying it. A wrong token or ID does not stop Grafana from starting. It
+   only logs an error when it fails to send:</p>
+<div class="highlight"><pre><span></span><code><span id="__span-15-1">curl<span class="w"> </span>-s<span class="w"> </span><span class="s2">"https://api.telegram.org/bot&lt;token&gt;/sendMessage"</span><span class="w"> </span>-d<span class="w"> </span><span class="nv">chat_id</span><span class="o">=</span>&lt;chat-id&gt;<span class="w"> </span>-d<span class="w"> </span><span class="nv">text</span><span class="o">=</span><span class="nb">test</span>
+</span></code></pre></div>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>When Telegram upgrades a group to a supergroup, the group gets a new chat ID. If alerts stop
+after a change to the group, repeat step 3.</p>
+</div>
+<h3 id="heartbeat">Heartbeat<a class="headerlink" href="#heartbeat" title="Permanent link">&para;</a></h3>
+<p>Use any service that alerts when pings stop. With <a href="https://healthchecks.io">healthchecks.io</a>:</p>
+<ol>
+<li>Create a check with a <strong>period of 5 minutes</strong> and a <strong>grace time of 10 minutes</strong>. Pings arrive
+   five to six minutes apart, so a shorter grace time risks false alarms.</li>
+<li>Choose how it notifies you. This must not depend on this server.</li>
+<li>Copy the ping URL. Treat it as a secret: anyone who has it can fake a ping.</li>
+</ol>
+<p>You are told about 15 minutes after the last ping.</p>
+<h3 id="deploy-the-three-values">Deploy the three values<a class="headerlink" href="#deploy-the-three-values" title="Permanent link">&para;</a></h3>
+<p>Set them in <code>.env.lgtm</code>, or in the platform's environment UI, and deploy again:</p>
+<div class="highlight"><pre><span></span><code><span id="__span-16-1">TELEGRAM_BOT_TOKEN=
+</span><span id="__span-16-2">TELEGRAM_CHAT_ID=
+</span><span id="__span-16-3">HEARTBEAT_URL=
+</span></code></pre></div>
+<p>The check at the heartbeat service should turn green within a few minutes.</p>
+<h3 id="uptime-check">Uptime check<a class="headerlink" href="#uptime-check" title="Permanent link">&para;</a></h3>
+<p>Nothing to configure here: point any hosted uptime service at these two addresses. Neither needs a
+login.</p>
+<table>
+<thead>
+<tr>
+<th>Address</th>
+<th>Healthy answer</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>https://grafana.&lt;domain&gt;/api/health</code></td>
+<td>200</td>
+</tr>
+<tr>
+<td><code>https://errors.&lt;domain&gt;/_health/</code></td>
+<td>200, only if you run GlitchTip</td>
+</tr>
+</tbody>
+</table>
+<div class="admonition warning">
+<p class="admonition-title">Important</p>
+<p><strong>Check that the plan you pick also reports certificate problems.</strong> Not all of them do.
+UptimeRobot, for example, had it only in its paid plans in December 2026.</p>
+</div>
+<h3 id="prove-it">Prove it<a class="headerlink" href="#prove-it" title="Permanent link">&para;</a></h3>
+<p>Stop Loki on the server and wait. This is safe for a few minutes: the agents keep their logs on
+disk and send them once it is back.</p>
+<div class="highlight"><pre><span></span><code><span id="__span-17-1">docker<span class="w"> </span>ps<span class="w"> </span>--format<span class="w"> </span><span class="s1">'{{.Names}}'</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>loki<span class="w">      </span><span class="c1"># the platform chooses the name</span>
+</span><span id="__span-17-2">docker<span class="w"> </span>stop<span class="w"> </span>&lt;loki-container&gt;<span class="w">                     </span><span class="c1"># "loki is down" arrives after about 6 minutes</span>
+</span><span id="__span-17-3">docker<span class="w"> </span>start<span class="w"> </span>&lt;loki-container&gt;<span class="w">                    </span><span class="c1"># its recovery arrives after about 5 more</span>
+</span></code></pre></div>
+<p>Then do the same with Prometheus. Telegram reports it, and after about 15 minutes the heartbeat
+service does too. Start it again once both have arrived.</p>
+<h2 id="9-after-the-first-deploy">9. After the first deploy<a class="headerlink" href="#9-after-the-first-deploy" title="Permanent link">&para;</a></h2>
 <ul>
-<li><a href="../operations/"><code>operations.md</code></a> — retention, backups, cardinality, upgrades.</li>
+<li><a href="../operations/"><code>operations.md</code></a> — retention, backups, cardinality, upgrades, alerts.</li>
 <li><a href="../onboard-app/"><code>onboard-app.md</code></a> — pointing the first app at <code>ingest.&lt;domain&gt;</code>.</li>
 </ul>
 <p>Back up before you need to: <code>make backup</code> covers the two things that cannot be rebuilt from git,

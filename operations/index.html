@@ -782,6 +782,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="8. Health and first response">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#what-each-alert-means" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What each alert means
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1132,6 +1149,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="8. Health and first response">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#what-each-alert-means" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What each alert means
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1412,8 +1446,7 @@ box.</p>
   at 643 → 646 in 16 seconds under the demo load generator. An exact count assertion only means
   something with the reporters stopped.</li>
 </ul>
-<p>So check identity, not equality. Against a genuinely destroyed volume — <code>docker volume rm
-observability_grafana_data</code>, recreated empty by compose — a correct <code>restore.sh</code> leaves the
+<p>So check identity, not equality. Against a genuinely destroyed volume — <code>docker volume rm observability_grafana_data</code>, recreated empty by compose — a correct <code>restore.sh</code> leaves the
 Grafana install fingerprint matching the backup's rather than the fresh one's, and GlitchTip's
 event count back at the backup's, plus whatever has arrived since.</p>
 <h2 id="3-cardinality">3. Cardinality<a class="headerlink" href="#3-cardinality" title="Permanent link">&para;</a></h2>
@@ -1527,11 +1560,23 @@ whatever deploys it, which is precisely why it has none of its own.</p>
 </ul>
 <p><strong><code>.env.glitchtip</code> is the opposite.</strong> It is handed to containers via <code>env_file:</code> and is <em>not</em>
 interpolated, so a <code>$</code> there is literal. Two files, two rules — which is why they are two files.</p>
+<p><strong>Dokploy's environment UI is literal too.</strong> Dokploy escapes each <code>$</code> before Compose reads it, so
+what you type is what the container gets. Write <code>INGEST_USERS</code> there with a <strong>single</strong> <code>$</code>.
+Confirmed on Dokploy v0.30.10.</p>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p><strong>A doubled <code>$$</code> in Dokploy locks every agent out.</strong> The hash reaches Traefik as <code>$$2y$$…</code>, which
+no password matches, so every push gets a 401 and the agents drop their data. Older Dokploy
+versions needed the doubling, so an upgrade breaks a working value at the next deploy. To check, on
+the server:</p>
+<div class="highlight"><pre><span></span><code><span id="__span-4-1">docker<span class="w"> </span>inspect<span class="w"> </span>&lt;prometheus-container&gt;<span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>basicauth.users<span class="w">    </span><span class="c1"># one $ before 2y, not two</span>
+</span></code></pre></div>
+</div>
 <h2 id="8-health-and-first-response">8. Health and first response<a class="headerlink" href="#8-health-and-first-response" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><span id="__span-4-1">curl<span class="w"> </span>-sf<span class="w"> </span>localhost:9090/-/healthy<span class="w">      </span><span class="c1"># prometheus</span>
-</span><span id="__span-4-2">curl<span class="w"> </span>-sf<span class="w"> </span>localhost:3100/ready<span class="w">          </span><span class="c1"># loki</span>
-</span><span id="__span-4-3">curl<span class="w"> </span>-sf<span class="w"> </span>localhost:3200/ready<span class="w">          </span><span class="c1"># tempo</span>
-</span><span id="__span-4-4">curl<span class="w"> </span>-sf<span class="w"> </span>localhost:3000/api/health<span class="w">     </span><span class="c1"># grafana</span>
+<div class="highlight"><pre><span></span><code><span id="__span-5-1">curl<span class="w"> </span>-sf<span class="w"> </span>localhost:9090/-/healthy<span class="w">      </span><span class="c1"># prometheus</span>
+</span><span id="__span-5-2">curl<span class="w"> </span>-sf<span class="w"> </span>localhost:3100/ready<span class="w">          </span><span class="c1"># loki</span>
+</span><span id="__span-5-3">curl<span class="w"> </span>-sf<span class="w"> </span>localhost:3200/ready<span class="w">          </span><span class="c1"># tempo</span>
+</span><span id="__span-5-4">curl<span class="w"> </span>-sf<span class="w"> </span>localhost:3000/api/health<span class="w">     </span><span class="c1"># grafana</span>
 </span></code></pre></div>
 <p>Loki and Tempo have no container healthcheck: their images are distroless — <code>grafana/loki:3.7.1</code>
 ships only <code>/usr/bin/loki</code> — so there is no shell, no wget and no curl to run one with. Readiness
@@ -1545,8 +1590,8 @@ stack restart against volumes holding a fortnight of data, with Tempo ready long
 </div>
 <p>Poll rather than assuming a number, and only start looking for a cause once it has been
 minutes <em>and</em> the ring is not <code>ACTIVE</code>:</p>
-<div class="highlight"><pre><span></span><code><span id="__span-5-1"><span class="k">until</span><span class="w"> </span>curl<span class="w"> </span>-sf<span class="w"> </span>localhost:3100/ready<span class="w"> </span>&gt;/dev/null<span class="p">;</span><span class="w"> </span><span class="k">do</span><span class="w"> </span>sleep<span class="w"> </span><span class="m">3</span><span class="p">;</span><span class="w"> </span><span class="k">done</span>
-</span><span id="__span-5-2">curl<span class="w"> </span>-s<span class="w"> </span>localhost:3100/ring<span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>-o<span class="w"> </span>ACTIVE<span class="w">     </span><span class="c1"># what the ingester thinks it is</span>
+<div class="highlight"><pre><span></span><code><span id="__span-6-1"><span class="k">until</span><span class="w"> </span>curl<span class="w"> </span>-sf<span class="w"> </span>localhost:3100/ready<span class="w"> </span>&gt;/dev/null<span class="p">;</span><span class="w"> </span><span class="k">do</span><span class="w"> </span>sleep<span class="w"> </span><span class="m">3</span><span class="p">;</span><span class="w"> </span><span class="k">done</span>
+</span><span id="__span-6-2">curl<span class="w"> </span>-s<span class="w"> </span>localhost:3100/ring<span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>-o<span class="w"> </span>ACTIVE<span class="w">     </span><span class="c1"># what the ingester thinks it is</span>
 </span></code></pre></div>
 <p>Note that Loki keeps serving <code>/loki/api/v1/labels</code> and <code>/metrics</code> throughout, so "Loki is up" and
 "Loki is ready" are genuinely different questions.</p>
@@ -1582,13 +1627,77 @@ minutes <em>and</em> the ring is not <code>ACTIVE</code>:</p>
 </table>
 <p>Traefik's access log is JSON and names the ingest user on every request, so push volume is
 attributable per app and a 401 tells you which credential.</p>
+<h3 id="what-each-alert-means">What each alert means<a class="headerlink" href="#what-each-alert-means" title="Permanent link">&para;</a></h3>
+<p>Alerts arrive on Telegram, except the last two rows, which come from outside services.
+<a href="../deploy-server/#8-alerts"><code>deploy-server.md</code> §8</a> sets all of them up. The <strong>Stack health</strong>
+dashboard in Grafana draws the same numbers the rules read.</p>
+<table>
+<thead>
+<tr>
+<th>Alert</th>
+<th>It means</th>
+<th>First thing to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Prometheus down</strong></td>
+<td>Grafana could not query Prometheus for 5 minutes. The other rules are blind until it is back.</td>
+<td><code>docker ps -a</code>, then its container's log.</td>
+</tr>
+<tr>
+<td><strong>Stack component down</strong></td>
+<td>Prometheus could not scrape the named component for 5 minutes.</td>
+<td><code>docker ps -a</code>, then that container's log.</td>
+</tr>
+<tr>
+<td><strong>Stack component restarting</strong></td>
+<td>It restarted more than once in 24 hours. Two deploys in a day also cause this and are harmless.</td>
+<td>If you did not deploy, suspect memory: §10 shows how to count the kills.</td>
+</tr>
+<tr>
+<td><strong>Server disk space low</strong></td>
+<td>Less than 15% of a disk has been free for 10 minutes.</td>
+<td>"When disk gets tight" in §1.</td>
+</tr>
+<tr>
+<td><strong>Server memory low</strong></td>
+<td>Less than 10% of the server's memory has been available for 10 minutes.</td>
+<td><code>docker stats</code> to find what grew, then §10.</td>
+</tr>
+<tr>
+<td><strong>Stack writes failing</strong></td>
+<td>Loki or Tempo could not write to its storage in the last 15 minutes. Apps see no error, but data already accepted may be lost.</td>
+<td><code>df -h</code>, then that container's log.</td>
+</tr>
+<tr>
+<td><strong>The heartbeat stopped</strong></td>
+<td>The VPS, Grafana or Prometheus is down, or the server cannot reach the internet.</td>
+<td>Check that the VPS answers, then <code>docker ps -a</code>. If Telegram also says Prometheus is down, start there.</td>
+</tr>
+<tr>
+<td><strong>The uptime check failed</strong></td>
+<td>The site cannot be reached from outside. If the heartbeat is fine, the stack itself is running.</td>
+<td>The proxy's log, then the certificate and DNS.</td>
+</tr>
+</tbody>
+</table>
+<p>A few things that look odd and are normal:</p>
+<ul>
+<li><strong>A recovery message arrives about 5 minutes late</strong>, and an alert that is still firing is sent
+  again every 4 hours.</li>
+<li><strong>"Stack component restarting" stays on for up to a day</strong>, until the restarts are more than 24
+  hours old.</li>
+<li><strong>"Stack heartbeat" is always firing in Grafana.</strong> That is its job. It is a problem only when it
+  stops.</li>
+</ul>
+<p>Before planned work longer than 5 minutes, add a silence in Grafana under Alerting → Silences. For
+longer than about 10 minutes, also pause the check at the heartbeat service.</p>
 <h2 id="9-out-of-scope">9. Out of scope<a class="headerlink" href="#9-out-of-scope" title="Permanent link">&para;</a></h2>
 <p>Listed so their absence reads as a decision rather than an oversight:</p>
 <ul>
-<li>Stack self-monitoring dashboards — the agent does not collect its own logs, and nothing watches
-  the watcher. Read them with <code>docker compose logs alloy</code>.</li>
-<li>Grafana alerting and contact-point provisioning. The <code>alerting/</code> provisioning directory exists
-  and is empty.</li>
+<li>Alerts about your apps, such as error rate or latency. The rules in §8 cover the stack only.</li>
+<li>Collecting the logs of the stack itself or of the agent. Read them with <code>docker compose logs</code>.</li>
 <li>Pyroscope profiling.</li>
 <li>Mimir, or any multi-tenancy. Basic auth does not enforce label integrity — a credential for one
   app can write another app's labels. The upgrade path when that stops being acceptable is a
@@ -1632,7 +1741,12 @@ app host that shares it. A limit converts the second failure into the first.</p>
 <tr>
 <td>grafana</td>
 <td><code>768m</code></td>
-<td>Query-time aggregation on a wide dashboard is the spike case, and it is not a theoretical one — see "When this was wrong" below, twice. Measured idle at ~178 MiB on Grafana 13.</td>
+<td>Query-time aggregation on a wide dashboard is the spike case, and it is not a theoretical one — see "When this was wrong" below, twice. Measured idle at ~246 MiB on Grafana 13.2 with the alert rules running, which leaves about 520 MiB for that spike.</td>
+</tr>
+<tr>
+<td>node-exporter</td>
+<td><code>64m</code></td>
+<td>The VPS's own disk, memory and load. Measured at ~8 MiB.</td>
 </tr>
 <tr>
 <td>traefik</td>
@@ -1677,11 +1791,11 @@ app host that shares it. A limit converts the second failure into the first.</p>
 </tbody>
 </table>
 <p><strong>Budget check</strong>, against §1 of <code>docs/deploy-server.md</code> ("4 GB works for a handful of apps"): LGTM
-alone — prometheus + loki + tempo + grafana — totals 2.75 GB, leaving headroom for the OS and the
-Docker daemon; <code>EDGE=1</code> adds traefik's 128m on top. GlitchTip, deployed as its own service, totals
-about 1.66 GB steady-state (web + worker + postgres + valkey; migrate is transient and exits before
-its limit is concurrent with the others) — comfortably less than the LGTM box, which fits it being
-the smaller of the two stacks.</p>
+alone — prometheus + loki + tempo + grafana + node-exporter — totals 2.81 GB, leaving headroom for
+the OS and the Docker daemon; <code>EDGE=1</code> adds traefik's 128m on top. GlitchTip, deployed as its own
+service, totals about 1.66 GB steady-state (web + worker + postgres + valkey; migrate is transient
+and exits before its limit is concurrent with the others) — comfortably less than the LGTM box,
+which fits it being the smaller of the two stacks.</p>
 <div class="admonition warning">
 <p class="admonition-title">Important</p>
 <p><strong>On a platform host, the platform comes out of the same 4 GB.</strong> The budget above counts only
@@ -1697,9 +1811,9 @@ container while nothing sets one — so a "memory as % of limit" panel is worth 
 these are in place. A container that gets OOMKilled routinely is the signal to raise its limit,
 not evidence the limit was wrong to set.</p>
 <h3 id="when-this-was-wrong">When this was wrong<a class="headerlink" href="#when-this-was-wrong" title="Permanent link">&para;</a></h3>
-<p>Grafana shipped at <code>256m</code> against a measured idle of ~178 MiB — 70% of its own limit before
-serving anything. Rendering a dashboard closed the remaining 78 MiB, and the cgroup OOM killer
-took it <strong>22 times in 14 days</strong>, always while someone was browsing.</p>
+<p>Grafana shipped at <code>256m</code> against an idle of ~178 MiB, measured before it ran any alert rules. That
+is 70% of its own limit before serving anything. Rendering a dashboard closed the remaining 78 MiB,
+and the cgroup OOM killer took it <strong>22 times in 14 days</strong>, always while someone was browsing.</p>
 <p>The symptom did not look like memory. Because Traefik's Docker provider keeps the router on the
 container's labels, each kill deregistered the route, so the browser saw an intermittent <strong>404</strong>
 on paths that plainly exist (<code>/api/ds/query</code>, <code>/api/login/ping</code>, static assets), then <strong>502</strong> as
@@ -1720,7 +1834,7 @@ every signal, not as an OOM kill.</p>
   message, or <code>docker stats</code>, which reports against the cap.</li>
 </ul>
 <p>Counting the kills is the one-liner worth keeping:</p>
-<div class="highlight"><pre><span></span><code><span id="__span-6-1">journalctl<span class="w"> </span>-k<span class="w"> </span>--since<span class="w"> </span><span class="s1">'14 days ago'</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>-c<span class="w"> </span><span class="s1">'Killed process.*grafana'</span>
+<div class="highlight"><pre><span></span><code><span id="__span-7-1">journalctl<span class="w"> </span>-k<span class="w"> </span>--since<span class="w"> </span><span class="s1">'14 days ago'</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>-c<span class="w"> </span><span class="s1">'Killed process.*grafana'</span>
 </span></code></pre></div>
 
 

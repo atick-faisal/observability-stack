@@ -1043,7 +1043,7 @@ data, so "it looks empty" and "it is not up yet" are the same picture.</p>
 <tbody>
 <tr>
 <td><code>compose.lgtm.yml</code></td>
-<td>The deployed shape: prometheus, loki, tempo, grafana. No ports, config baked into the images.</td>
+<td>The deployed shape: prometheus, loki, tempo, grafana, node-exporter. No ports, config baked into the images.</td>
 </tr>
 <tr>
 <td><code>compose.lgtm.local.yml</code></td>
@@ -1109,13 +1109,28 @@ Seven checks: metrics arrive with the label contract intact, <code>pg_up</code> 
 exactly the six labels in <code>labels.md</code> §3.2, a <code>trace_id</code> from a Loki line resolves in Tempo,
 exemplars exist, span-metrics use the same label vocabulary and join with <code>fastapi_requests_total</code>,
 and Tempo's service graph has a <code>demo-loadgen → demo-api</code> edge.</p>
-<p><div class="highlight"><pre><span></span><code><span id="__span-4-1">make<span class="w"> </span>verify-dashboards<span class="w">    </span><span class="c1"># every panel target across all three dashboards</span>
+<p><div class="highlight"><pre><span></span><code><span id="__span-4-1">make<span class="w"> </span>verify-dashboards<span class="w">    </span><span class="c1"># every panel target on every dashboard</span>
 </span></code></pre></div>
 Extracts every <code>expr</code> from every dashboard JSON and asserts each returns data. This exists because
 an expression that returns nothing renders as an empty graph, which is indistinguishable from a
 quiet period — and the dashboards are provisioned read-only, so nobody notices one has gone blank
 by trying to edit it. A rename in <code>labels.md</code> breaks this rather than a graph three months later.</p>
-<p><div class="highlight"><pre><span></span><code><span id="__span-5-1">make<span class="w"> </span>demo-up<span class="w"> </span><span class="nv">EDGE</span><span class="o">=</span><span class="m">1</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>make<span class="w"> </span>verify-ingest
+<p><div class="highlight"><pre><span></span><code><span id="__span-5-1">make<span class="w"> </span>verify-alerts<span class="w">        </span><span class="c1"># every rule in lgtm/grafana/provisioning/alerting/</span>
+</span></code></pre></div>
+Checks that Grafana loaded each rule, that every metric it reads exists, and that it evaluates
+without error. A broken rule looks exactly like a healthy stack, and most of these stay quiet on an
+error by design. It does not fail on a rule that is firing: "Stack component restarting" fires
+locally once you have stopped and started the demo twice in a day.</p>
+<p>Grafana reads alert files only when it starts, so restart it after editing one.</p>
+<p><div class="highlight"><pre><span></span><code><span id="__span-6-1">make<span class="w"> </span>verify-alerts<span class="w"> </span><span class="nv">OUTAGE</span><span class="o">=</span><span class="m">1</span><span class="w">    </span><span class="c1"># ~25 minutes</span>
+</span></code></pre></div>
+The same, then it breaks the stack to prove that someone would be told. It stops Loki and expects
+the alert and then its recovery to arrive, and stops Prometheus and expects the heartbeat to go
+quiet and an alert that names Prometheus alone. The messages go to a small receiver container that
+it adds to the real contact points and removes afterwards. If <code>.env.lgtm</code> has a real Telegram chat
+or heartbeat URL in it, those get the messages too. <code>make lgtm-up</code> is enough for this one; it does
+not need the demo app.</p>
+<p><div class="highlight"><pre><span></span><code><span id="__span-7-1">make<span class="w"> </span>demo-up<span class="w"> </span><span class="nv">EDGE</span><span class="o">=</span><span class="m">1</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>make<span class="w"> </span>verify-ingest
 </span></code></pre></div>
 Routes the agent through Traefik on <code>*.localhost</code> instead of straight at the backends, so the
 labels, the basic auth, the path routing and the rate limit are all exercised by the same stack.
@@ -1135,30 +1150,30 @@ pointed at the VPS. The push then fails against a self-signed certificate, which
 server-side certificate problem rather than the local shadowing it actually is.
 <code>make demo-down</code> before switching <code>OBS_DOMAIN</code> or dropping <code>EDGE=1</code> avoids it.</p>
 </div>
-<p><div class="highlight"><pre><span></span><code><span id="__span-6-1">make<span class="w"> </span>verify-resilience<span class="w">    </span><span class="c1"># ~22 minutes</span>
+<p><div class="highlight"><pre><span></span><code><span id="__span-8-1">make<span class="w"> </span>verify-resilience<span class="w">    </span><span class="c1"># ~22 minutes</span>
 </span></code></pre></div>
 Stops prometheus, loki, tempo and grafana for fifteen minutes with the app still serving, then
 asserts no gap in any signal. <code>OUTAGE_SECONDS=120 make verify-resilience</code> for a quick one. The
 run takes longer than the outage because <code>remote_write</code>'s reconnect backoff dominates the drain —
 measured at 382s to replay to the end of a 901s window. <code>make demo-up SECOND_AGENT=1</code> first adds
 checks 8/9, which force the out-of-order path a single agent can't reach — see <code>agent/README.md</code>.</p>
-<div class="highlight"><pre><span></span><code><span id="__span-7-1">make<span class="w"> </span>hooks<span class="w">                </span><span class="c1"># once per clone — installs the pre-commit hooks</span>
-</span><span id="__span-7-2">make<span class="w"> </span>lint<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>make<span class="w"> </span><span class="nb">test</span><span class="w">    </span><span class="c1"># pyright + ruff on three projects, 41 tests</span>
+<div class="highlight"><pre><span></span><code><span id="__span-9-1">make<span class="w"> </span>hooks<span class="w">                </span><span class="c1"># once per clone — installs the pre-commit hooks</span>
+</span><span id="__span-9-2">make<span class="w"> </span>lint<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>make<span class="w"> </span><span class="nb">test</span><span class="w">    </span><span class="c1"># pyright + ruff on three projects, 41 tests</span>
 </span></code></pre></div>
 <h2 id="error-tracking">Error tracking<a class="headerlink" href="#error-tracking" title="Permanent link">&para;</a></h2>
 <p>Opt-in, and five more containers:</p>
-<div class="highlight"><pre><span></span><code><span id="__span-8-1">cp<span class="w"> </span>.env.glitchtip.example<span class="w"> </span>.env.glitchtip<span class="w">     </span><span class="c1"># SECRET_KEY, POSTGRES_PASSWORD</span>
-</span><span id="__span-8-2">make<span class="w"> </span>glitchtip-up<span class="w">                            </span><span class="c1"># 127.0.0.1:8001</span>
-</span><span id="__span-8-3">./scripts/verify-errors.sh<span class="w"> </span>--bootstrap<span class="w">       </span><span class="c1"># mints an organisation, a project and a DSN</span>
-</span><span id="__span-8-4"><span class="nv">OBS_ERROR_DSN</span><span class="o">=</span>&lt;the<span class="w"> </span>printed<span class="w"> </span>DSN&gt;<span class="w"> </span>make<span class="w"> </span>demo-up
-</span><span id="__span-8-5">make<span class="w"> </span>verify-errors
+<div class="highlight"><pre><span></span><code><span id="__span-10-1">cp<span class="w"> </span>.env.glitchtip.example<span class="w"> </span>.env.glitchtip<span class="w">     </span><span class="c1"># SECRET_KEY, POSTGRES_PASSWORD</span>
+</span><span id="__span-10-2">make<span class="w"> </span>glitchtip-up<span class="w">                            </span><span class="c1"># 127.0.0.1:8001</span>
+</span><span id="__span-10-3">./scripts/verify-errors.sh<span class="w"> </span>--bootstrap<span class="w">       </span><span class="c1"># mints an organisation, a project and a DSN</span>
+</span><span id="__span-10-4"><span class="nv">OBS_ERROR_DSN</span><span class="o">=</span>&lt;the<span class="w"> </span>printed<span class="w"> </span>DSN&gt;<span class="w"> </span>make<span class="w"> </span>demo-up
+</span><span id="__span-10-5">make<span class="w"> </span>verify-errors
 </span></code></pre></div>
 <p>The DSN's host is <code>glitchtip-web:8000</code>, not <code>localhost:8001</code> — it is dialled from inside the
 <code>demo-api</code> container over the <code>obs</code> network. <code>ALLOWED_HOSTS</code> in <code>.env.glitchtip</code> has to contain
 <code>glitchtip-web</code> for the same reason: Django rejects a <code>Host</code> header it does not know with a 400,
 before any view runs.</p>
 <h2 id="stopping">Stopping<a class="headerlink" href="#stopping" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><span id="__span-9-1">make<span class="w"> </span>demo-down<span class="w">      </span><span class="c1"># removes only the demo's own volumes</span>
+<div class="highlight"><pre><span></span><code><span id="__span-11-1">make<span class="w"> </span>demo-down<span class="w">      </span><span class="c1"># removes only the demo's own volumes</span>
 </span></code></pre></div>
 <div class="admonition danger">
 <p class="admonition-title">Caution</p>
