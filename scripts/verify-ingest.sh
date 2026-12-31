@@ -122,7 +122,7 @@ hits=$(seq 1 "$requests" | xargs -P 50 -I{} \
 	grep -c 429)
 [[ "$hits" -gt 0 ]] &&
 	pass "$hits/$requests requests rate-limited with 429" ||
-	fail "$requests requests, none rate-limited — obs-ingest-ratelimit is not applied"
+	fail "$requests requests, none rate-limited — obs-gateway-ratelimit is not applied"
 
 printf '\n'
 if [[ "$failed" -eq 0 ]]; then

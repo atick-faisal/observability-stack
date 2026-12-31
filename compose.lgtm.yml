@@ -15,13 +15,14 @@ name: observability
 # what a deploy points at; nothing else is needed to deploy it.
 
 networks:
-  # Private. Inter-service traffic (tempo → prometheus remote-write, grafana →
-  # everything) and the demo's app containers.
+  # Private. Inter-service traffic (tempo → prometheus remote-write, grafana and
+  # ingest-gateway → everything) and the demo's app containers.
   obs:
     driver: bridge
-  # The network the edge proxy dials these containers on. A plain bridge by
-  # default; on a host where something else already runs Traefik, point it at
-  # that proxy's network instead — for Dokploy, in its environment UI:
+  # The network the edge proxy dials ingest-gateway and grafana on; the other
+  # services here stay off it. A plain bridge by default; on a host where something
+  # else already runs Traefik, point it at that proxy's network instead — for
+  # Dokploy, in its environment UI:
   #
   #   OBS_EDGE_NETWORK=dokploy-network
   #   OBS_EDGE_EXTERNAL=true
@@ -31,9 +32,9 @@ networks:
   # network it imported, so an overlay could not have attached the network.
   #
   # Note the trade-off this makes on a shared host: anything else on the edge
-  # network can reach these backends directly, bypassing the basic auth Traefik
-  # applies. Same trust boundary as PLAN §7's stated limitation — a single-owner
-  # box — but it is a real one, and it is why `obs` stays separate.
+  # network can push through ingest-gateway without the login, which Traefik
+  # applies before it. It cannot query or administer the backends: those are only
+  # on `obs`. Same trust boundary as PLAN §7's stated limitation — a single-owner box.
   edge:
     name: ${OBS_EDGE_NETWORK:-observability_edge}
     external: ${OBS_EDGE_EXTERNAL:-false}
@@ -71,6 +72,53 @@ x-obs-labels: &obs-labels
   traefik.docker.network: ${OBS_EDGE_NETWORK:-observability_edge}
 
 services:
+  # Every push goes through here. The edge proxy forgets a container's routes when it
+  # stops, so while the backends carried their own, stopping one turned its path into
+  # a 404 and agents dropped the data. This one stays up and answers 502 for a backend
+  # that is away, which agents retry (lgtm/ingest-gateway/routes.yml).
+  #
+  # The same is now true of this container instead: while it is recreated, all three
+  # paths 404. So it must change rarely, and come up fast when it does:
+  #   - no healthcheck, because Traefik does not route to a container that has one
+  #     until its first check passes;
+  #   - no depends_on, because it does not need the backends to be up.
+  ingest-gateway:
+    build: ./lgtm/ingest-gateway
+    restart: unless-stopped
+    logging: *obs-logging
+    # The same as the edge Traefik in compose.edge.yml.
+    mem_limit: 128m
+    labels:
+      <<: *obs-labels
+      # Only the three ingest paths. Anything else on ingest.<domain> matches no
+      # router and 404s.
+      traefik.http.routers.obs-gateway.rule: "Host(`ingest.${OBS_DOMAIN:-localhost}`) && (PathPrefix(`/api/v1/write`) || PathPrefix(`/loki/api/v1/push`) || PathPrefix(`/v1/traces`))"
+      traefik.http.routers.obs-gateway.entrypoints: "websecure"
+      traefik.http.routers.obs-gateway.tls.certresolver: "letsencrypt"
+      # A router naming a middleware that does not exist fails closed with a 404
+      # rather than serving unauthenticated.
+      traefik.http.routers.obs-gateway.middlewares: "obs-gateway-auth@docker,obs-gateway-ratelimit@docker"
+      traefik.http.services.obs-gateway.loadbalancer.server.port: "8080"
+      # INGEST_USERS is user:bcrypt-hash, comma-separated for more than one, and
+      # in .env.lgtm the hash must be written with $$ doubled — Compose interpolates
+      # values it reads from --env-file, so a single $ is eaten. Dokploy's UI takes a
+      # single $ (docs/operations.md §7). scripts/add-ingest-user.sh prints both
+      # forms; scripts/verify-ingest.sh proves it, since a mis-escaped hash is a 401
+      # indistinguishable from a wrong password.
+      traefik.http.middlewares.obs-gateway-auth.basicauth.users: ${INGEST_USERS:?set INGEST_USERS in .env.lgtm — scripts/add-ingest-user.sh mints one}
+      # Strips Authorization before proxying. Prometheus and Loki have no use for
+      # it, and it would otherwise reach them and their logs.
+      traefik.http.middlewares.obs-gateway-auth.basicauth.removeheader: "true"
+      # Per client IP, and a blast-radius guard rather than a quota: one agent in
+      # a retry loop is indistinguishable from an attack, and the cost of being
+      # wrong here is dropped samples that the agent's WAL will replay.
+      traefik.http.middlewares.obs-gateway-ratelimit.ratelimit.average: "100"
+      traefik.http.middlewares.obs-gateway-ratelimit.ratelimit.burst: "200"
+      traefik.http.middlewares.obs-gateway-ratelimit.ratelimit.period: "1s"
+    networks:
+      - obs
+      - edge
+
   prometheus:
     build: ./lgtm/prometheus
     restart: unless-stopped
@@ -87,39 +135,11 @@ services:
       - --web.enable-remote-write-receiver
       - --enable-feature=exemplar-storage
     labels:
-      <<: *obs-labels
-      # Native upstream path, unrewritten: swapping Prometheus for Mimir later is
-      # then only a change of this router's service. Anything on ingest.<domain>
-      # that matches no router 404s.
-      traefik.http.routers.obs-ingest-prom.rule: "Host(`ingest.${OBS_DOMAIN:-localhost}`) && PathPrefix(`/api/v1/write`)"
-      traefik.http.routers.obs-ingest-prom.entrypoints: "websecure"
-      traefik.http.routers.obs-ingest-prom.tls.certresolver: "letsencrypt"
-      traefik.http.routers.obs-ingest-prom.middlewares: "obs-ingest-auth@docker,obs-ingest-ratelimit@docker"
-      traefik.http.services.obs-ingest-prom.loadbalancer.server.port: "9090"
-      # Both ingest middlewares are defined here and referenced as @docker from
-      # loki and tempo. Traefik reads a definition off any labelled container, so
-      # one copy is enough; a router naming a middleware that does not exist fails
-      # closed with a 404 rather than serving unauthenticated.
-      #
-      # INGEST_USERS is user:bcrypt-hash, comma-separated for more than one, and
-      # in .env.lgtm the hash must be written with $$ doubled — Compose interpolates
-      # values it reads from --env-file, so a single $ is eaten. Dokploy's UI takes a
-      # single $ (docs/operations.md §7). scripts/add-ingest-user.sh prints both
-      # forms; scripts/verify-ingest.sh proves it, since a mis-escaped hash is a 401
-      # indistinguishable from a wrong password.
-      traefik.http.middlewares.obs-ingest-auth.basicauth.users: ${INGEST_USERS:?set INGEST_USERS in .env.lgtm — scripts/add-ingest-user.sh mints one}
-      # Strips Authorization before proxying. Prometheus and Loki have no use for
-      # it, and it would otherwise reach them and their logs.
-      traefik.http.middlewares.obs-ingest-auth.basicauth.removeheader: "true"
-      # Per client IP, and a blast-radius guard rather than a quota: one agent in
-      # a retry loop is indistinguishable from an attack, and the cost of being
-      # wrong here is dropped samples that the agent's WAL will replay.
-      traefik.http.middlewares.obs-ingest-ratelimit.ratelimit.average: "100"
-      traefik.http.middlewares.obs-ingest-ratelimit.ratelimit.burst: "200"
-      traefik.http.middlewares.obs-ingest-ratelimit.ratelimit.period: "1s"
+      # Not *obs-labels: those switch Traefik routing on. Pushes arrive through
+      # ingest-gateway, and nothing outside `obs` may reach this. Same for loki and tempo.
+      obs.logs: "false"
     networks:
       - obs
-      - edge
     healthcheck:
       test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:9090/-/healthy"]
       interval: 30s
@@ -136,15 +156,9 @@ services:
       - loki_data:/loki
     command: -config.file=/etc/loki/local-config.yaml
     labels:
-      <<: *obs-labels
-      traefik.http.routers.obs-ingest-loki.rule: "Host(`ingest.${OBS_DOMAIN:-localhost}`) && PathPrefix(`/loki/api/v1/push`)"
-      traefik.http.routers.obs-ingest-loki.entrypoints: "websecure"
-      traefik.http.routers.obs-ingest-loki.tls.certresolver: "letsencrypt"
-      traefik.http.routers.obs-ingest-loki.middlewares: "obs-ingest-auth@docker,obs-ingest-ratelimit@docker"
-      traefik.http.services.obs-ingest-loki.loadbalancer.server.port: "3100"
+      obs.logs: "false"
     networks:
       - obs
-      - edge
     # No healthcheck: the image is distroless and ships only /usr/bin/loki —
     # no shell, no wget, no curl, so there is nothing to run. Readiness is
     # http://localhost:3100/ready, checked from the host.
@@ -164,17 +178,9 @@ services:
       prometheus:
         condition: service_healthy
     labels:
-      <<: *obs-labels
-      # OTLP/HTTP, not gRPC: gRPC through Traefik needs h2c passthrough and
-      # end-to-end HTTP/2, materially more fragile than an HTTP/1.1 POST (PLAN §7).
-      traefik.http.routers.obs-ingest-tempo.rule: "Host(`ingest.${OBS_DOMAIN:-localhost}`) && PathPrefix(`/v1/traces`)"
-      traefik.http.routers.obs-ingest-tempo.entrypoints: "websecure"
-      traefik.http.routers.obs-ingest-tempo.tls.certresolver: "letsencrypt"
-      traefik.http.routers.obs-ingest-tempo.middlewares: "obs-ingest-auth@docker,obs-ingest-ratelimit@docker"
-      traefik.http.services.obs-ingest-tempo.loadbalancer.server.port: "4318"
+      obs.logs: "false"
     networks:
       - obs
-      - edge
     # No healthcheck: distroless, same as loki. Readiness is
     # http://localhost:3200/ready, checked from the host.
 
@@ -242,9 +248,6 @@ services:
       traefik.http.routers.obs-grafana-metrics.service: "obs-grafana"
       traefik.http.routers.obs-grafana-metrics.middlewares: "obs-deny@docker"
       traefik.http.middlewares.obs-deny.ipallowlist.sourcerange: "127.0.0.1/32"
-      # Defined here rather than alongside the ingest middlewares because it is
-      # the only one Grafana uses, and a middleware is defined wherever it is
-      # convenient — Traefik reads the definition off any labelled container.
       traefik.http.middlewares.obs-secure-headers.headers.stsSeconds: "31536000"
       traefik.http.middlewares.obs-secure-headers.headers.stsIncludeSubdomains: "true"
       traefik.http.middlewares.obs-secure-headers.headers.contentTypeNosniff: "true"
