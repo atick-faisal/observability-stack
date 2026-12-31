@@ -143,9 +143,6 @@ compose file to keep in sync.
 > login. It cannot query or administer Prometheus, Loki or Tempo: those are only on the private `obs`
 > network. This stack assumes a single-owner box. On a shared host, anyone on that network can write
 > false data.
->
-> The gateway finds its backends by name, and it is on both networks. Make sure no other container on
-> the edge network is called `prometheus`, `loki` or `tempo`, or it could send data to the wrong one.
 
 A second ACME client contending for `:443` buys nothing, which is why B is not simply "run ours
 anyway". On a single box the isolation argument is imaginary — the box dying takes both.
@@ -166,7 +163,8 @@ curl -sI -o /dev/null -w '%{http_code}\n' https://ingest.<domain>/api/v1/write  
 A `401` there is the point of the whole edge. Then, from an app host with a real credential,
 `scripts/verify-ingest.sh` asserts the full matrix: a wrong credential gets 401, a right one
 reaches the backend, and every path that is not one of the three ingest paths 404s — including
-`/api/v1/query`, `/-/quit` and `/api/v1/admin/tsdb/delete_series`.
+`/api/v1/query`, `/-/quit` and `/api/v1/admin/tsdb/delete_series`. One check, that the gateway's
+metrics are not on the edge network, only works on the server itself and is skipped elsewhere.
 
 The three ingest paths are the native upstream ones, unrewritten:
 
