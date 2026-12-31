@@ -5,6 +5,7 @@ name: observability
 # its own config in. That is what makes the stack deployable from git by something
 # that re-clones the working tree on every deploy (Dokploy does), and it makes a
 # config change recreate the container, which a bind-mount change does not.
+# ingest-gateway is the exception: its config is in this file (`configs:` below).
 #
 # Locally, add compose.lgtm.local.yml for 127.0.0.1 ports and bind-mounted config:
 #   make up / make demo-up do this for you.
@@ -45,6 +46,51 @@ volumes:
   tempo_data: {}
   grafana_data: {}
 
+# Where ingest-gateway sends each path. The backends are named here rather than
+# discovered from container labels, and that is the point of the gateway: a path stays
+# routed while its backend is stopped, so agents get a 502 and try again. With labels the
+# path disappears with the container, and agents drop data on the 404 that follows.
+#
+# These are the native upstream paths, unrewritten: swapping Prometheus for Mimir later
+# is then only a change of URL here. Anything else 404s. The router on ingest-gateway
+# lists the same three paths.
+#
+# The obs-* names are aliases that exist on `obs` only. The gateway is on `edge` too,
+# and a stopped container's name leaves Docker's DNS, so a plain `loki` could then
+# resolve to another project's container there and send it our logs.
+#
+# Traces are OTLP/HTTP, not gRPC: gRPC through Traefik needs h2c passthrough and
+# end-to-end HTTP/2, materially more fragile than an HTTP/1.1 POST (PLAN §7).
+configs:
+  ingest_gateway_routes:
+    # Comments inside this block are part of the content, so editing one would recreate
+    # the gateway. Keep them out here.
+    content: &ingest-gateway-routes |
+      http:
+        routers:
+          metrics:
+            rule: PathPrefix(`/api/v1/write`)
+            service: prometheus
+          logs:
+            rule: PathPrefix(`/loki/api/v1/push`)
+            service: loki
+          traces:
+            rule: PathPrefix(`/v1/traces`)
+            service: tempo
+        services:
+          prometheus:
+            loadBalancer:
+              servers:
+                - url: http://obs-prometheus:9090
+          loki:
+            loadBalancer:
+              servers:
+                - url: http://obs-loki:3100
+          tempo:
+            loadBalancer:
+              servers:
+                - url: http://obs-tempo:4318
+
 # Docker's default json-file driver has no max-size and no max-file, so a container
 # log grows until the disk is full. That is worse here than in most stacks: every
 # service below carries obs.logs: "false", so nothing ships these logs, nothing reads
@@ -75,21 +121,46 @@ services:
   # Every push goes through here. The edge proxy forgets a container's routes when it
   # stops, so while the backends carried their own, stopping one turned its path into
   # a 404 and agents dropped the data. This one stays up and answers 502 for a backend
-  # that is away, which agents retry (lgtm/ingest-gateway/routes.yml).
+  # that is away, which agents retry (`configs:` above).
   #
   # The same is now true of this container instead: while it is recreated, all three
   # paths 404. So it must change rarely, and come up fast when it does:
   #   - no healthcheck, because Traefik does not route to a container that has one
   #     until its first check passes;
-  #   - no depends_on, because it does not need the backends to be up.
+  #   - no depends_on, because it does not need the backends to be up;
+  #   - no `build:`, because a rebuilt image can get a new ID with nothing changed, and
+  #     every deploy would then recreate this container.
+  #
+  # It speaks plain HTTP to the edge proxy, which has already done TLS, the login and
+  # the rate limit.
   ingest-gateway:
-    build: ./lgtm/ingest-gateway
+    # Keep this pin the same as compose.edge.yml. Renovate moves both in one PR.
+    image: traefik:v3.6@sha256:31267173a15b4944e797a76ffd9c419707c8d8b32fe5b610f80cd0cfa05f372d
     restart: unless-stopped
     logging: *obs-logging
     # The same as the edge Traefik in compose.edge.yml.
     mem_limit: 128m
+    command:
+      - --global.checknewversion=false
+      - --global.sendanonymoususage=false
+      - --entrypoints.ingest.address=:8080
+      # Without this, the routers in the config would listen on `metrics` too.
+      - --entrypoints.ingest.asdefault=true
+      # Not ":8082", which would also listen on the edge network. The alias below is on
+      # `obs` only, so that is the one address it binds to.
+      - --entrypoints.metrics.address=ingest-gateway-metrics:8082
+      # Scraped by lgtm/prometheus/prometheus.yml.
+      - --metrics.prometheus.entrypoint=metrics
+      - --providers.file.filename=/etc/traefik/routes.yml
+    configs:
+      - source: ingest_gateway_routes
+        target: /etc/traefik/routes.yml
     labels:
       <<: *obs-labels
+      # Read by nothing. Compose does not recreate a container when only the content of
+      # a config changed (seen on v2.40.3), so an edited route would deploy and do
+      # nothing. A changed label does recreate it.
+      obs.gateway.routes: *ingest-gateway-routes
       # Only the three ingest paths. Anything else on ingest.<domain> matches no
       # router and 404s.
       traefik.http.routers.obs-gateway.rule: "Host(`ingest.${OBS_DOMAIN:-localhost}`) && (PathPrefix(`/api/v1/write`) || PathPrefix(`/loki/api/v1/push`) || PathPrefix(`/v1/traces`))"
@@ -118,7 +189,7 @@ services:
     networks:
       obs:
         aliases:
-          # The address the metrics port binds to (lgtm/ingest-gateway/traefik.yml).
+          # The address the metrics port binds to (`command:` above).
           # Never add it to `edge`, which would publish the metrics there. Without it
           # the gateway cannot start.
           - ingest-gateway-metrics
@@ -144,7 +215,9 @@ services:
       # ingest-gateway, and nothing outside `obs` may reach this. Same for loki and tempo.
       obs.logs: "false"
     networks:
-      - obs
+      obs:
+        aliases:
+          - obs-prometheus # what ingest-gateway calls it; never add it to `edge`
     healthcheck:
       test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:9090/-/healthy"]
       interval: 30s
@@ -163,7 +236,9 @@ services:
     labels:
       obs.logs: "false"
     networks:
-      - obs
+      obs:
+        aliases:
+          - obs-loki # as for prometheus
     # No healthcheck: the image is distroless and ships only /usr/bin/loki —
     # no shell, no wget, no curl, so there is nothing to run. Readiness is
     # http://localhost:3100/ready, checked from the host.
@@ -185,7 +260,9 @@ services:
     labels:
       obs.logs: "false"
     networks:
-      - obs
+      obs:
+        aliases:
+          - obs-tempo # as for prometheus
     # No healthcheck: distroless, same as loki. Readiness is
     # http://localhost:3200/ready, checked from the host.
 
