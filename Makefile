@@ -185,8 +185,8 @@ verify-errors: ## Assert an unhandled exception reaches GlitchTip (needs: glitch
 verify-resilience: ## Assert a server outage leaves no gap in any signal (needs: make demo-up; SECOND_AGENT=1 for the out-of-order checks)
 	./scripts/verify-resilience.sh
 
-# Not in CI: `just verify` does not go through Traefik, so run this by hand after
-# changing anything on the ingest path.
+# CI runs this only weekly, and `just verify` does not go through Traefik, so run it
+# by hand after changing anything on the ingest path.
 verify-outages: ## Assert no data is lost when one backend stops or is recreated (needs: make demo-up EDGE=1)
 	./scripts/verify-outages.sh
 
