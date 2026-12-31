@@ -241,7 +241,7 @@ Confirmed on Dokploy v0.30.10.
 > the server:
 >
 > ```bash
-> docker inspect <prometheus-container> | grep basicauth.users    # one $ before 2y, not two
+> docker inspect <ingest-gateway-container> | grep basicauth.users    # one $ before 2y, not two
 > ```
 
 ## 8. Health and first response
