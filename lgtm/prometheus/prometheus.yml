@@ -74,6 +74,13 @@ scrape_configs:
           app: observability
           service: tempo
 
+  - job_name: ingest-gateway
+    static_configs:
+      - targets: ["ingest-gateway-metrics:8082"]
+        labels:
+          app: observability
+          service: ingest-gateway
+
   # The box the stack runs on: its disk, memory and load.
   - job_name: node-exporter
     static_configs:
