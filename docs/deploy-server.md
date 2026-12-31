@@ -138,10 +138,14 @@ that are not on its own network — so one set of labels serves both shapes and 
 compose file to keep in sync.
 
 > [!WARNING]
-> **What shape B shares.** Everything else on that edge network can reach Prometheus, Loki and
-> Tempo *directly*, bypassing the basic auth Traefik applies. The `obs` network stays private,
-> but the edge network is only as trusted as the host. This stack assumes a single-owner box; on a
-> shared host that assumption does not hold, and the exposure is real rather than theoretical.
+> **What shape B shares.** Everything else on that edge network can push metrics, logs and traces
+> through the ingest gateway *without a login*, because the proxy in front of it is what checks the
+> login. It cannot query or administer Prometheus, Loki or Tempo: those are only on the private `obs`
+> network. This stack assumes a single-owner box. On a shared host, anyone on that network can write
+> false data.
+>
+> The gateway finds its backends by name, and it is on both networks. Make sure no other container on
+> the edge network is called `prometheus`, `loki` or `tempo`, or it could send data to the wrong one.
 
 A second ACME client contending for `:443` buys nothing, which is why B is not simply "run ours
 anyway". On a single box the isolation argument is imaginary — the box dying takes both.
@@ -171,6 +175,21 @@ The three ingest paths are the native upstream ones, unrewritten:
 | `/api/v1/write` | Prometheus | remote-write |
 | `/loki/api/v1/push` | Loki | |
 | `/v1/traces` | Tempo | OTLP/**HTTP**, not gRPC — gRPC through Traefik needs h2c passthrough and end-to-end HTTP/2 |
+
+All three go through one small container, `ingest-gateway`, which passes each request on to its
+backend. Its labels hold the login and the rate limit. What a path answers tells you which part is
+away:
+
+| Answer | Meaning | What agents do |
+|---|---|---|
+| `502` | The gateway is up, but that backend is stopped or being redeployed | Keep the data and send it again later |
+| `404` | The gateway itself is away | Treat it as final and **drop the data** |
+
+> [!WARNING]
+> **Recreating the gateway causes a short gap.** All three paths are away until the new container is
+> up, and whatever arrives during a `404` is lost. In eight local tests this took between 0.3 and 1.7
+> seconds, and two of the eight included a `404`. A deploy recreates the gateway only when its image,
+> its settings or `INGEST_USERS` changed, so **adding an app's credential causes this gap too**.
 
 A rate limit of 100 req/s average, 200 burst, per client IP sits in front of all three. It is a
 blast-radius guard, not a quota: an agent in a retry loop is indistinguishable from an attack,
@@ -351,12 +370,12 @@ login.
 ### Prove it
 
 > [!WARNING]
-> **Do not stop Prometheus, Loki or Tempo to test an alert.** Traefik forgets a container's ingest
-> path as soon as it stops, so agents get a 404 and drop their data instead of keeping it for later.
-> Stopping Loki loses logs. Stopping Prometheus loses metrics, logs and traces, because it also holds
-> the login that all three paths use.
+> **Do not stop `ingest-gateway` to test an alert.** Every push goes through it. While it is stopped,
+> agents get a 404 and drop their metrics, logs and traces instead of keeping them for later.
 
-No agent sends data to the two containers below, so stopping them loses nothing that your apps send.
+Stopping Prometheus, Loki or Tempo is safe for a short time: agents keep their data and send it again
+([§5](#5-verify-the-deploy)). The two containers below are still the better choice, because no agent
+sends data to them.
 
 **Telegram.** Stop node-exporter, which reports the server's own disk and memory:
 

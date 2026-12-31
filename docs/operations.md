@@ -38,6 +38,11 @@ and those expire at 30d / 14d / 7d.
 | logs | 8h WAL (`max_segment_age`), 20 retries ≈ 1h per batch | `reject_old_samples_max_age: 168h` (`loki-config.yaml`) | 21× |
 | traces | 10 000 batches on disk | any timestamp — Tempo has no window | unbounded |
 
+> [!WARNING]
+> **Logs are only safe for about an hour.** The agent tries each batch of logs 20 times, which takes
+> about an hour, and then drops it. The 8-hour buffer does not change that, so an outage longer than
+> about an hour loses logs. Metrics and traces are not dropped this early.
+
 Shortening either server-side value without shortening the agent's buffer is how you get a
 silent hole. `make verify-resilience` is the regression test.
 
@@ -257,6 +262,9 @@ Loki and Tempo have no container healthcheck: their images are distroless — `g
 ships only `/usr/bin/loki` — so there is no shell, no wget and no curl to run one with. Readiness
 is checked from the host instead.
 
+`ingest-gateway` has none on purpose. Traefik does not send traffic to a container with a healthcheck
+until its first check passes, so one would make every restart of the gateway lose more data.
+
 > [!NOTE]
 > **After a restart, a `503` from Loki or Tempo is not yet a problem.** Both answer
 > `Ingester not ready: waiting for 15s after being ready` until the ingester has joined the ring
@@ -276,6 +284,8 @@ Note that Loki keeps serving `/loki/api/v1/labels` and `/metrics` throughout, so
 
 | Symptom | First thing to check |
 |---|---|
+| Every app stops at the same moment | `ingest-gateway`. If the ingest paths answer 404 it is not running, and agents are dropping their data. Start it before anything else. |
+| One signal stops for every app | That signal's backend. Its ingest path answers 502 while it is away, and agents send the data again later. |
 | One app's metrics stop, logs continue | That app's ingest credential, and its `expose:` — see `onboard-app.md`. |
 | Everything from one host stops | The clock on that host. Loki rejects future-dated samples outright. |
 | `duplicate sample for timestamp` | A container on two networks, scraped twice. Set `OBS_DOCKER_NETWORK` on that agent. |
@@ -294,7 +304,7 @@ dashboard in Grafana draws the same numbers the rules read.
 | Alert | It means | First thing to do |
 |---|---|---|
 | **Prometheus down** | Grafana could not query Prometheus for 5 minutes. The other rules are blind until it is back. | `docker ps -a`, then its container's log. |
-| **Stack component down** | Prometheus could not scrape the named component for 5 minutes. | `docker ps -a`, then that container's log. |
+| **Stack component down** | Prometheus could not scrape the named component for 5 minutes. | `docker ps -a`, then that container's log. If it names `ingest-gateway`, hurry: agents are dropping all their data. |
 | **Stack component restarting** | It restarted more than once in 24 hours. Two deploys in a day also cause this and are harmless. | If you did not deploy, suspect memory: §10 shows how to count the kills. |
 | **Server disk space low** | Less than 15% of a disk has been free for 10 minutes. | "When disk gets tight" in §1. |
 | **Server memory low** | Less than 10% of the server's memory has been available for 10 minutes. | `docker stats` to find what grew, then §10. |
@@ -313,6 +323,14 @@ A few things that look odd and are normal:
 
 Before planned work longer than 5 minutes, add a silence in Grafana under Alerting → Silences. For
 longer than about 10 minutes, also pause the check at the heartbeat service.
+
+What planned work costs depends on what you stop:
+
+- **Prometheus, Loki or Tempo:** nothing that your apps send, if it is back within about an hour (§1).
+  Agents keep their data and send it again.
+- **`ingest-gateway`:** all three signals, for as long as it is away. Recreating it takes about a
+  second or two. A deploy does that when its image, its settings or `INGEST_USERS` changed, which
+  includes adding an app's credential.
 
 ## 9. Out of scope
 
@@ -344,6 +362,7 @@ app host that shares it. A limit converts the second failure into the first.
 | loki | `512m` | |
 | tempo | `512m` | The live-store holds recent traces in memory, capped at 250 MB by default (§4) — this limit is what turns exceeding that into a restart instead of a box-wide OOM. Measured at ~165 MiB under the demo's load on Tempo 3.0. |
 | grafana | `768m` | Query-time aggregation on a wide dashboard is the spike case, and it is not a theoretical one — see "When this was wrong" below, twice. Measured idle at ~246 MiB on Grafana 13.2 with the alert rules running, which leaves about 520 MiB for that spike. |
+| ingest-gateway | `128m` | Passes every push on to its backend. Measured at ~20 MiB, both idle and under the demo's load. |
 | node-exporter | `64m` | The VPS's own disk, memory and load. Measured at ~8 MiB. |
 | traefik | `128m` | Reverse proxy plus JSON access logging. Watch it if request volume grows a lot. |
 | glitchtip-postgres | `512m` | |
@@ -355,11 +374,11 @@ app host that shares it. A limit converts the second failure into the first.
 | demo-db / demo-api / demo-loadgen | `256m` / `128m` / `96m` | Local only. `demo-loadgen` measured at 73% of a `64m` limit within minutes of `demo-up`, so it got the extra margin. |
 
 **Budget check**, against §1 of `docs/deploy-server.md` ("4 GB works for a handful of apps"): LGTM
-alone — prometheus + loki + tempo + grafana + node-exporter — totals 2.81 GB, leaving headroom for
-the OS and the Docker daemon; `EDGE=1` adds traefik's 128m on top. GlitchTip, deployed as its own
-service, totals about 1.66 GB steady-state (web + worker + postgres + valkey; migrate is transient
-and exits before its limit is concurrent with the others) — comfortably less than the LGTM box,
-which fits it being the smaller of the two stacks.
+alone — prometheus + loki + tempo + grafana + ingest-gateway + node-exporter — totals 2.94 GB,
+leaving headroom for the OS and the Docker daemon; `EDGE=1` adds traefik's 128m on top. GlitchTip,
+deployed as its own service, totals about 1.66 GB steady-state (web + worker + postgres + valkey;
+migrate is transient and exits before its limit is concurrent with the others) — comfortably less
+than the LGTM box, which fits it being the smaller of the two stacks.
 
 > [!IMPORTANT]
 > **On a platform host, the platform comes out of the same 4 GB.** The budget above counts only
