@@ -100,6 +100,26 @@ for path in /graph /-/quit /api/v1/query /api/v1/admin/tsdb/delete_series /loki/
 	expect 404 "$(code "$path" -d '' -u "$USER:$PASS")" "POST $path"
 done
 
+check "the gateway's metrics are not on the edge network"
+# From a container there, because that network is shared with whatever else the edge
+# proxy serves. The ingest port is the control: it proves that the gateway is reachable
+# from here at all, so that a refusal on the metrics port means something.
+from_edge() {
+	docker run --rm --network "$EDGE_NETWORK" --entrypoint wget "$GATEWAY_IMAGE" \
+		-T 5 -O /dev/null "http://ingest-gateway:$1/metrics" 2>&1
+}
+EDGE_NETWORK="${OBS_EDGE_NETWORK:-observability_edge}"
+GATEWAY_IMAGE=$(sed -n 's/^FROM //p' lgtm/ingest-gateway/Dockerfile)
+control=$(from_edge 8080)
+metrics=$(from_edge 8082)
+if [[ "$control" != *"404 Not Found"* ]]; then
+	fail "cannot reach the gateway from $EDGE_NETWORK, so this proves nothing: $control"
+elif [[ "$metrics" == *"Connection refused"* ]]; then
+	pass "port 8082 refuses connections from $EDGE_NETWORK"
+else
+	fail "port 8082 answers on $EDGE_NETWORK: $metrics"
+fi
+
 check "the rate limit engages"
 # 100/s average with a burst of 200. Fire enough, fast enough, that the bucket
 # cannot keep up regardless of how quick the loop is.
