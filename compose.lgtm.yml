@@ -116,8 +116,13 @@ services:
       traefik.http.middlewares.obs-gateway-ratelimit.ratelimit.burst: "200"
       traefik.http.middlewares.obs-gateway-ratelimit.ratelimit.period: "1s"
     networks:
-      - obs
-      - edge
+      obs:
+        aliases:
+          # The address the metrics port binds to (lgtm/ingest-gateway/traefik.yml).
+          # Never add it to `edge`, which would publish the metrics there. Without it
+          # the gateway cannot start.
+          - ingest-gateway-metrics
+      edge: {}
 
   prometheus:
     build: ./lgtm/prometheus
