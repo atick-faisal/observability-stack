@@ -165,8 +165,8 @@ value.
 ### 3.5 The one exception: the stack's own metrics
 
 Prometheus scrapes the stack's own components directly, without an agent: itself, Grafana, Loki,
-Tempo and node-exporter. Those series carry `app="observability"` and `service`, but **no `env` and
-no `host`**.
+Tempo, the ingest gateway and node-exporter. Those series carry `app="observability"` and `service`,
+but **no `env` and no `host`**.
 
 The two labels would tell nothing apart, because there is exactly one server. Setting them would
 also cost something: `prometheus.yml` is a fixed file baked into the image, and Prometheus does not
