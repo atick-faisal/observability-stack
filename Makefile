@@ -126,7 +126,7 @@ help: ## List available targets
 	@grep -hE '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) \
 		| awk -F':.*?## ' '{printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
 
-lgtm-up: env-check ## Start the LGTM stack (prometheus, loki, tempo, grafana, node-exporter)
+lgtm-up: env-check ## Start the LGTM stack (ingest-gateway, prometheus, loki, tempo, grafana, node-exporter)
 	$(COMPOSE) $(SERVER_FILES) up -d --build
 
 lgtm-down: ## Stop the LGTM stack, keeping volumes
@@ -185,7 +185,8 @@ verify-errors: ## Assert an unhandled exception reaches GlitchTip (needs: glitch
 verify-resilience: ## Assert a server outage leaves no gap in any signal (needs: make demo-up; SECOND_AGENT=1 for the out-of-order checks)
 	./scripts/verify-resilience.sh
 
-# Not in CI yet: it fails until the ingest paths survive a stopped backend.
+# Not in CI: `just verify` does not go through Traefik, so run this by hand after
+# changing anything on the ingest path.
 verify-outages: ## Assert no data is lost when one backend stops or is recreated (needs: make demo-up EDGE=1)
 	./scripts/verify-outages.sh
 
